@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:galley/galley.dart' as galley;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'reader_display.dart';
 import 'reader_state_store.dart';
 
 const _lightReaderBackground = Color(0xFFF2EEE5);
@@ -77,6 +77,8 @@ class EpubReaderPage extends StatefulWidget {
 
 class _EpubReaderPageState extends State<EpubReaderPage> {
   late final galley.GalleyController _controller;
+  late final ReaderDisplay _display;
+  late final Widget _viewport;
   final _stateStore = ReaderStateStore();
   galley.EpubBook? _book;
   StreamSubscription<galley.ReaderEvent>? _eventSubscription;
@@ -93,6 +95,10 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
   void initState() {
     super.initState();
     _controller = galley.GalleyController();
+    _display = ReaderDisplay(_controller);
+    _viewport = RepaintBoundary(
+      child: galley.GalleyReader(controller: _controller),
+    );
     _eventSubscription = _controller.events.listen(_handleReaderEvent);
     _lifecycleListener = AppLifecycleListener(
       onPause: _saveCurrentPosition,
@@ -258,6 +264,7 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
     _positionSaveTimer?.cancel();
     unawaited(_eventSubscription?.cancel());
     _lifecycleListener?.dispose();
+    _display.dispose();
     _controller.dispose();
     final book = _book;
     if (book != null) unawaited(book.close());
@@ -337,13 +344,11 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
         body: Column(
           children: [
             Expanded(
-              child: ValueListenableBuilder<galley.ReaderState>(
-                valueListenable: _controller,
-                builder: (context, state, _) {
-                  final readerError = _error ??
-                      (state.status is galley.ReaderFailed
-                          ? (state.status as galley.ReaderFailed).error.toString()
-                          : null);
+              child: ValueListenableBuilder<ReaderOverlay>(
+                valueListenable: _display.overlay,
+                child: _viewport,
+                builder: (context, overlay, viewport) {
+                  final readerError = _error ?? overlay.error;
                   if (readerError != null) {
                     return Center(
                       child: Padding(
@@ -355,11 +360,11 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      galley.GalleyReader(controller: _controller),
-                      if (_isOpening || state.status is galley.ReaderOpening)
+                      viewport!,
+                      if (_isOpening || overlay.opening)
                         ColoredBox(
                           color: _appearance.isDark ? _darkReaderBackground : _lightReaderBackground,
-                          child: Center(child: CircularProgressIndicator()),
+                          child: const Center(child: CircularProgressIndicator()),
                         ),
                     ],
                   );
@@ -369,47 +374,47 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
             if (_error == null && _controller.value.status is! galley.ReaderFailed)
               SafeArea(
                 top: false,
-                child: ValueListenableBuilder<galley.ReaderState>(
-                  valueListenable: _controller,
-                  builder: (context, state, _) => Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      LinearProgressIndicator(
-                        value: state.progress.clamp(0.0, 1.0).toDouble(),
-                        minHeight: 2,
-                        backgroundColor: _appearance.isDark ? const Color(0xFF33383B) : const Color(0xFFE2DED5),
-                        color: _appearance.isDark ? const Color(0xFFB9EF6A) : const Color(0xFF617E3E),
-                      ),
-                      Container(
-                        height: 58,
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        decoration: BoxDecoration(
-                          color: _appearance.isDark ? _darkReaderBackground : _lightReaderBackground,
-                          border: Border(top: BorderSide(color: _appearance.isDark ? const Color(0xFF34383A) : const Color(0xFFE2DED5))),
+                child: RepaintBoundary(
+                  child: ValueListenableBuilder<ReaderFooter>(
+                    valueListenable: _display.footer,
+                    builder: (context, state, _) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        LinearProgressIndicator(
+                          value: state.progress,
+                          minHeight: 2,
+                          backgroundColor: _appearance.isDark ? const Color(0xFF33383B) : const Color(0xFFE2DED5),
+                          color: _appearance.isDark ? const Color(0xFFB9EF6A) : const Color(0xFF617E3E),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            IconButton(
-                              tooltip: 'Previous page',
-                              onPressed: _book == null || _isOpening ? null : () => _controller.previous(),
-                              icon: const Icon(Icons.chevron_left_rounded),
-                            ),
-                            Text(
-                              state.page == null
-                                  ? 'Opening…'
-                                  : '${state.page} / ${state.pageIsEstimate ? '~' : ''}${state.estimatedTotalPages}  ·  ${(state.progress * 100).round()}%',
-                              style: TextStyle(color: _appearance.isDark ? const Color(0xFFB7B8B5) : const Color(0xFF77736B), fontSize: 12),
-                            ),
-                            IconButton(
-                              tooltip: 'Next page',
-                              onPressed: _book == null || _isOpening ? null : () => _controller.next(),
-                              icon: const Icon(Icons.chevron_right_rounded),
-                            ),
-                          ],
+                        Container(
+                          height: 58,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          decoration: BoxDecoration(
+                            color: _appearance.isDark ? _darkReaderBackground : _lightReaderBackground,
+                            border: Border(top: BorderSide(color: _appearance.isDark ? const Color(0xFF34383A) : const Color(0xFFE2DED5))),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              IconButton(
+                                tooltip: 'Previous page',
+                                onPressed: _book == null || _isOpening ? null : () => _controller.previous(),
+                                icon: const Icon(Icons.chevron_left_rounded),
+                              ),
+                              Text(
+                                state.label,
+                                style: TextStyle(color: _appearance.isDark ? const Color(0xFFB7B8B5) : const Color(0xFF77736B), fontSize: 12),
+                              ),
+                              IconButton(
+                                tooltip: 'Next page',
+                                onPressed: _book == null || _isOpening ? null : () => _controller.next(),
+                                icon: const Icon(Icons.chevron_right_rounded),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -461,8 +466,9 @@ class _ReaderSettingsSheet extends StatelessWidget {
                       final updated = current.copyWith(fontSize: value);
                       current = updated;
                       setSheetState(() {});
-                      onChanged(updated);
                     },
+                    // Repaginate once per drag, not at every slider division.
+                    onChangeEnd: (_) => onChanged(current),
                   ),
                   const SizedBox(height: 8),
                   SegmentedButton<bool>(
