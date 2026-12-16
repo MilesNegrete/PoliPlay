@@ -15,8 +15,17 @@ The current Flutter app reads EPUBs, displays photos and indexes local music and
 4. **Music.** Add albums, artists, playlists, search, shuffle, repeat and a persistent queue. Support headset and system controls, interruptions and a collapsible mini-player. Hide progress subscriptions during immersive reading so music does not repaint the book.
 5. **Audiobooks.** Give recordings a separate library and playback state. Support M4B chapters and ordered multi-file books. Show whole-book and chapter progress together, speed-adjusted time remaining, chapter navigation, configurable skips, speed, sleep timer and automatic resume. Allow manual correction of classification and file order.
 6. **Match books.** Scan accessible EPUB, MOBI and PDF metadata. Rank candidates by identifiers, title, author, language, series and edition. Ask before linking. Offer rejection, deferral, manual linking and unlinking. Remember rejected pairs and flag abridgments or translations.
-7. **Save passages.** Add bookmarks, highlights, notes and clips. Let listeners mark a start and end, preview and adjust the interval, then save a reference to the original recording. Show corresponding text only when a reliable mapping exists.
+7. **Book notes and audio clips.** Deliver the Markdown notebook in stages 7a–7d below. Keep bookmarks and audio clips available independently. Let listeners mark a start and end, preview and adjust the interval, then save a reference to the original recording. Show corresponding text only when a reliable mapping exists.
 8. **Video.** Add fullscreen playback, seeking, subtitles, audio tracks, speed and Continue Watching. Pause music and retain its queue. Save video progress on pause, exit, backgrounding and every ten seconds during playback. Release inactive decoders.
+
+## Phase 7 — Reading and note-taking
+
+- **7a. Highlight and annotate.** Select a passage, highlight it and add, edit or remove a comment. Save highlights and annotations in a readable Markdown (`.md`) file per book edition. Include stable passage anchors so highlights survive font and window changes. Use SQLite as a rebuildable index for these notes. Preserve external edits and flag conflicting changes before overwriting a file.
+- **7b. Split-screen editing.** Show the book on one side and its editable Markdown file on the other. Allow resizing and independent scrolling. Autosave edits and preserve both positions when closing the pane. On narrow screens, offer a toggle between reading and notes. Typing should leave the book pane idle.
+- **7c. Linked quotes.** Let readers insert selected text at the cursor as a Markdown blockquote with a chapter label and a link back to the exact passage. Keep the quote readable outside PoliPlay. If the edition is missing or the anchor no longer resolves, retain the quote and explain why the link cannot open.
+- **7d. Note templates.** Offer a blank note and a Cornell Notes template with cues or questions, main notes and a summary. Insert templates without replacing existing writing.
+
+**Acceptance test.** Annotate a passage, add a linked quote to Cornell notes in split view, then resize the pane and change the font. Restart PoliPlay and follow the link back to the highlighted text. Edit the Markdown file externally and confirm the change survives reopening and rebuilding the index.
 
 ## Home streaming and reading continuity
 
