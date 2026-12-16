@@ -1,7 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
+import 'library_database.dart';
 
 class SavedReaderState {
   const SavedReaderState({
@@ -20,72 +19,85 @@ class SavedReaderState {
 }
 
 class ReaderStateStore {
-  Future<void> _writeQueue = Future<void>.value();
+  ReaderStateStore({LibraryDatabase? database}) : _db = database;
+  final LibraryDatabase? _db;
+  Future<LibraryDatabase> get database async =>
+      _db ?? await LibraryDatabase.shared;
 
-  Future<File> _file() async {
-    final directory = await getApplicationSupportDirectory();
-    await directory.create(recursive: true);
-    return File('${directory.path}${Platform.pathSeparator}reader_state.json');
-  }
-
-  Future<SavedReaderState> load() async {
+  Future<SavedReaderState> load({bool includePositions = true}) async {
     try {
-      await _writeQueue;
-      final file = await _file();
-      if (!await file.exists()) return _emptyState();
-
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! Map<String, dynamic> || decoded['version'] != 1) {
-        return _emptyState();
-      }
-      return SavedReaderState(
-        settings: decoded['settings'] is Map
-            ? Map<String, dynamic>.from(decoded['settings'] as Map)
-            : const {},
-        positions: decoded['positions'] is Map
-            ? Map<String, dynamic>.from(decoded['positions'] as Map)
-            : const {},
-        wordsByDay: decoded['wordsByDay'] is Map
-            ? Map<String, dynamic>.from(decoded['wordsByDay'] as Map)
-            : const {},
-        lastSelected: decoded['lastSelected'] is Map
-            ? Map<String, dynamic>.from(decoded['lastSelected'] as Map)
-            : null,
-        statsPeriod: decoded['statsPeriod'] is String ? decoded['statsPeriod'] as String : 'week',
-      );
+      return await (await database).run((db) {
+        final decoded =
+            LibraryDatabase.get(db, 'reader') ?? <String, dynamic>{};
+        if (includePositions) {
+          decoded['positions'] = {
+            for (final row in db.select('SELECT * FROM anchors'))
+              row['fingerprint'] as String: jsonDecode(row['payload']),
+          };
+        }
+        return SavedReaderState(
+          settings: decoded['settings'] is Map
+              ? Map<String, dynamic>.from(decoded['settings'] as Map)
+              : const {},
+          positions: decoded['positions'] is Map
+              ? Map<String, dynamic>.from(decoded['positions'] as Map)
+              : const {},
+          wordsByDay: decoded['wordsByDay'] is Map
+              ? Map<String, dynamic>.from(decoded['wordsByDay'] as Map)
+              : const {},
+          lastSelected: decoded['lastSelected'] is Map
+              ? Map<String, dynamic>.from(decoded['lastSelected'] as Map)
+              : null,
+          statsPeriod: decoded['statsPeriod'] is String
+              ? decoded['statsPeriod'] as String
+              : 'week',
+        );
+      });
     } catch (_) {
       return _emptyState();
     }
   }
 
   SavedReaderState _emptyState() => const SavedReaderState(
-        settings: {},
-        positions: {},
-        wordsByDay: {},
-        lastSelected: null,
-        statsPeriod: 'week',
-      );
+    settings: {},
+    positions: {},
+    wordsByDay: {},
+    lastSelected: null,
+    statsPeriod: 'week',
+  );
 
   Future<void> saveSettings(Map<String, Object?> settings) =>
       _update((data) => data['settings'] = settings);
 
+  Future<Json?> openEdition(String path, String fingerprint) async =>
+      (await database).run((db) {
+        db.execute(
+          "INSERT OR REPLACE INTO editions SELECT variant_id,? FROM items WHERE source='local' AND external_id=? AND kind='book'",
+          [fingerprint, path],
+        );
+        final rows = db.select(
+          'SELECT payload FROM anchors WHERE fingerprint=?',
+          [fingerprint],
+        );
+        return rows.isEmpty ? null : jsonDecode(rows.single['payload']) as Json;
+      });
+
   Future<void> savePosition(
     String fingerprint,
-    Map<String, Object?> position, {
+    Json position, {
     required double progress,
-  }) =>
-      _update((data) {
-        final positions = data['positions'] is Map
-            ? Map<String, dynamic>.from(data['positions'] as Map)
-            : <String, dynamic>{};
-        positions[fingerprint] = {'position': position, 'progress': progress};
-        data['positions'] = positions;
-      });
+  }) async => (await database).run(
+    (db) => LibraryDatabase.saveAnchor(db, fingerprint, {
+      'position': position,
+      'progress': progress,
+    }),
+  );
 
   Future<void> recordWordsRead(int count) {
     if (count <= 0) return Future<void>.value();
     final now = DateTime.now();
-    final day = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final day =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return _update((data) {
       final wordsByDay = data['wordsByDay'] is Map
           ? Map<String, dynamic>.from(data['wordsByDay'] as Map)
@@ -102,40 +114,10 @@ class ReaderStateStore {
   Future<void> saveStatsPeriod(String period) =>
       _update((data) => data['statsPeriod'] = period);
 
-  Future<void> _update(void Function(Map<String, dynamic>) update) {
-    final operation = _writeQueue.then((_) => _performUpdate(update));
-    _writeQueue = operation.catchError((Object _) {});
-    return operation;
-  }
-
-  Future<void> _performUpdate(void Function(Map<String, dynamic>) update) async {
-    final file = await _file();
-    final data = <String, dynamic>{
-      'version': 1,
-      'settings': <String, dynamic>{},
-      'positions': <String, dynamic>{},
-      'wordsByDay': <String, dynamic>{},
-      'statsPeriod': 'week',
-    };
-    if (await file.exists()) {
-      try {
-        final decoded = jsonDecode(await file.readAsString());
-        if (decoded is Map<String, dynamic> && decoded['version'] == 1) {
-          data.addAll(decoded);
-        }
-      } catch (_) {
-        // Start with defaults if the saved reader state is damaged.
-      }
-    }
-    update(data);
-
-    final temporary = File('${file.path}.tmp');
-    await temporary.writeAsString(const JsonEncoder.withIndent('  ').convert(data), flush: true);
-    try {
-      await temporary.rename(file.path);
-    } on FileSystemException {
-      if (await file.exists()) await file.delete();
-      await temporary.rename(file.path);
-    }
-  }
+  Future<void> _update(void Function(Json) update) async =>
+      (await database).run((db) {
+        final data = LibraryDatabase.get(db, 'reader') ?? <String, dynamic>{};
+        update(data);
+        LibraryDatabase.put(db, 'reader', data);
+      });
 }

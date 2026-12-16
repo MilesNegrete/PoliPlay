@@ -109,7 +109,7 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
 
   Future<void> _openBook() async {
     try {
-      final savedState = await _stateStore.load();
+      final savedState = await _stateStore.load(includePositions: false);
       if (!mounted) return;
       _appearance = _ReaderAppearance.fromJson(savedState.settings);
       _controller.preferences = _appearance.preferences;
@@ -121,8 +121,11 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
       }
       _book = book;
       galley.DocumentPosition? resumePosition;
-      final savedProgress = savedState.positions[book.contentFingerprint];
-      if (savedProgress is Map) {
+      final savedProgress = await _stateStore
+          .openEdition(widget.path, book.contentFingerprint)
+          .catchError((_) => null);
+      if (!mounted) return;
+      if (savedProgress != null) {
         try {
           final positionJson = savedProgress['position'] ?? savedProgress;
           resumePosition = galley.DocumentPosition.fromJson(positionJson);

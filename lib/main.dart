@@ -122,10 +122,10 @@ class _HomePageState extends State<HomePage> {
                                       ],
                                       for (final kind in MediaKind.values)
                                         if (_mediaFiles.any((file) => file.kind == kind)) ...[
-                                          if (_books.isNotEmpty || _photos.isNotEmpty || kind == MediaKind.music && _mediaFiles.any((file) => file.kind == MediaKind.video))
+                                          if (_books.isNotEmpty || _photos.isNotEmpty || _mediaFiles.any((file) => file.kind.index < kind.index))
                                             const SizedBox(height: 28),
                                           _MediaFileList(
-                                            title: kind == MediaKind.video ? 'Videos' : 'Music',
+                                            title: kind.heading,
                                             files: _mediaFiles.where((file) => file.kind == kind).toList(),
                                             kind: kind,
                                             onOpen: _openMediaFile,
@@ -165,7 +165,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _restoreLibrary() async {
     try {
       final snapshot = await _libraryStore.load();
-      final readerState = await _readerStateStore.load();
+      final readerState = await _readerStateStore.load(includePositions: false);
       if (!mounted) return;
       _wordsByDay = readerState.wordsByDay;
       _statsPeriod = const {'week', 'month', 'year'}.contains(readerState.statsPeriod)
@@ -222,7 +222,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _refreshReaderStats() async {
-    final state = await _readerStateStore.load();
+    final state = await _readerStateStore.load(includePositions: false);
     if (mounted) setState(() => _wordsByDay = state.wordsByDay);
   }
 
@@ -243,12 +243,7 @@ class _HomePageState extends State<HomePage> {
             _books = [for (final current in _books) current.path == book.path ? selectedBook : current];
           });
           if (_scannedFolderPath != null) {
-            unawaited(_libraryStore.save(LibrarySnapshot(
-              folderPath: _scannedFolderPath,
-              books: _books,
-              photos: _photos,
-              mediaFiles: _mediaFiles,
-            )).catchError((_) {}));
+            unawaited(_libraryStore.updateBook(selectedBook).catchError((_) {}));
           }
         }
       } catch (_) {
@@ -290,7 +285,7 @@ class _HomePageState extends State<HomePage> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: Icon(file.kind == MediaKind.video ? Icons.movie_outlined : Icons.music_note_outlined),
+        icon: Icon(file.kind.icon),
         title: Text(file.name),
         content: SelectableText('${file.path}\n\nPlayback is not available yet.'),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
@@ -314,10 +309,11 @@ class _HomePageState extends State<HomePage> {
         break;
       case 'video':
       case 'music':
+      case 'audiobook':
         await _openMediaFile(LibraryMediaFile(
           path: selected.path,
           name: selected.title,
-          kind: selected.kind == 'video' ? MediaKind.video : MediaKind.music,
+          kind: MediaKind.values.byName(selected.kind),
         ));
         break;
       default:
@@ -331,7 +327,7 @@ class _HomePageState extends State<HomePage> {
     String? folderPath;
     try {
       folderPath = await FilePicker.platform.getDirectoryPath(
-        dialogTitle: 'Choose a folder to scan for books, photos, videos, and music',
+        dialogTitle: 'Choose a folder to scan for books, photos, videos, music, and audiobooks',
         initialDirectory: _scannedFolderPath,
       );
     } catch (error) {
@@ -593,6 +589,7 @@ class _ContinueCard extends StatelessWidget {
       'photo' => Icons.photo_outlined,
       'video' => Icons.movie_outlined,
       'music' => Icons.music_note_outlined,
+      'audiobook' => Icons.headphones,
       _ => Icons.play_circle_outline_rounded,
     };
     return Container(
@@ -771,7 +768,7 @@ class _EmptyLibrary extends StatelessWidget {
                 width: double.infinity,
                 child: Text(
                   scannedFolderPath == null
-                      ? 'Choose a folder from the three dot menu to scan it and its subfolders for books, photos, videos, and music.'
+                      ? 'Choose a folder from the three dot menu to scan it and its subfolders for books, photos, videos, music, and audiobooks.'
                       : 'No media was found in $scannedFolderPath. Choose another folder from the three dot menu to scan again.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: _muted, fontSize: 13, height: 1.5),
@@ -918,6 +915,29 @@ class _PhotoViewer extends StatelessWidget {
       );
 }
 
+extension _MediaLabels on MediaKind {
+  String get heading => switch (this) {
+    MediaKind.video => 'Videos',
+    MediaKind.music => 'Music',
+    MediaKind.audiobook => 'Audiobooks',
+  };
+
+  IconData get icon => switch (this) {
+    MediaKind.video => Icons.movie_outlined,
+    MediaKind.music => Icons.music_note_outlined,
+    MediaKind.audiobook => Icons.headphones,
+  };
+
+  String countLabel(int count) {
+    final noun = switch (this) {
+      MediaKind.video => 'video',
+      MediaKind.music => 'music file',
+      MediaKind.audiobook => 'audiobook',
+    };
+    return '$count $noun${count == 1 ? '' : 's'}';
+  }
+}
+
 class _MediaFileList extends StatelessWidget {
   const _MediaFileList({required this.title, required this.files, required this.kind, required this.onOpen});
 
@@ -930,7 +950,7 @@ class _MediaFileList extends StatelessWidget {
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${files.length} ${files.length == 1 ? (kind == MediaKind.video ? 'video' : 'music file') : (kind == MediaKind.video ? 'videos' : 'music files')}', style: const TextStyle(color: _muted, fontSize: 13)),
+          Text(kind.countLabel(files.length), style: const TextStyle(color: _muted, fontSize: 13)),
           const SizedBox(height: 14),
           Text(title, style: const TextStyle(color: _ink, fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
@@ -947,7 +967,7 @@ class _MediaFileList extends StatelessWidget {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFECEDE8))),
                     child: Row(children: [
-                      Icon(kind == MediaKind.video ? Icons.movie_outlined : Icons.music_note_outlined, color: const Color(0xFF617E3E), size: 24),
+                      Icon(kind.icon, color: const Color(0xFF617E3E), size: 24),
                       const SizedBox(width: 13),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _ink, fontSize: 13, fontWeight: FontWeight.w700)),

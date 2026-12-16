@@ -14,6 +14,8 @@ dependencies:
   file_picker: ^8.3.7
   galley: ^0.2.0
   path_provider: ^2.1.6
+  sqlite3: ^2.9.0
+  sqlite3_flutter_libs: ^0.5.39
   url_launcher: ^6.3.2
   xml: ^6.6.1
 
