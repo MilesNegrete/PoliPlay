@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'epub_scanner.dart';
 import 'media_scanner.dart';
 import 'photo_scanner.dart';
@@ -20,6 +22,8 @@ class LibrarySnapshot {
 }
 
 class LibraryStore {
+  static const _channel = MethodChannel('poliplay/library');
+
   Future<File> _indexFile() async {
     final environment = Platform.environment;
     late final String basePath;
@@ -72,18 +76,36 @@ class LibraryStore {
             ))
         .toList();
 
-    return LibrarySnapshot(
+    final snapshot = LibrarySnapshot(
       folderPath: decoded['folderPath'] as String?,
       books: books,
       photos: photos,
       mediaFiles: mediaFiles,
     );
+
+    final bookmark = decoded['macOSBookmark'];
+    if (Platform.isMacOS && bookmark is String) {
+      try {
+        final stale = await _channel.invokeMethod<bool>('restore', bookmark);
+        if (stale == true) await save(snapshot);
+      } on PlatformException {
+        throw const FileSystemException(
+          'Please select the library folder again to renew access.',
+        );
+      }
+    }
+    return snapshot;
   }
 
   Future<void> save(LibrarySnapshot snapshot) async {
     final file = await _indexFile();
     final data = {
       'version': 1,
+      if (Platform.isMacOS && snapshot.folderPath != null)
+        'macOSBookmark': await _channel.invokeMethod<String>(
+          'bookmark',
+          snapshot.folderPath,
+        ),
       'folderPath': snapshot.folderPath,
       'books': snapshot.books
           .map((book) => {
