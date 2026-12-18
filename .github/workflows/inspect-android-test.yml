@@ -1,0 +1,43 @@
+name: Inspect Android release test
+on:
+  push:
+    branches: [android-012-test-investigation]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50385129006
+          name: android-library-test-evidence
+          path: test-evidence
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path('test-evidence')
+          for path in sorted(root.iterdir()):
+              print(path.name)
+          selectors = [
+              ('media-session.txt', ('session', 'package=', 'state=', 'poliplay')),
+              ('picker-logcat.txt', ('Exception', 'Error', 'failed', 'MediaSession', 'flutter')),
+              ('emulator.log', ('KVM', 'accel')),
+          ]
+          for name, terms in selectors:
+              path = root / name
+              if path.is_file():
+                  lines = [line.strip() for line in path.read_text(errors='replace').splitlines()
+                           if any(term.casefold() in line.casefold() for term in terms)]
+                  for line in lines[-14:]:
+                      print(f'::notice title={name}::{line[:260].replace("%", "%25")}')
+          window = root / 'latest-window.xml'
+          if window.is_file():
+              labels = [val for elem in ET.parse(window).iter('node')
+                        for key in ('text','content-desc') if (val := elem.get(key))]
+              message = ' | '.join(labels).replace('%', '%25').replace('\n', ' ')
+              print('::notice title=Android UI::' + message[:1200])
+          PY
