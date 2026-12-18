@@ -14,7 +14,8 @@ class EpubBook {
 }
 
 class EpubScanner {
-  Future<EpubBook> readBook(String path) => _readBook(File(path));
+  Future<EpubBook> readBook(String path, {String? source, String? title}) =>
+      _readBook(File(path), source: source, title: title);
 
   Future<List<EpubBook>> scan(String folderPath) async {
     final folder = Directory(folderPath);
@@ -37,41 +38,42 @@ class EpubScanner {
     return books;
   }
 
-  Future<EpubBook> _readBook(File file) async {
-    final fallbackTitle = _fileTitle(file.path);
+  Future<EpubBook> _readBook(File file, {String? source, String? title}) async {
+    final path = source ?? file.path;
+    final fallbackTitle = title ?? _fileTitle(file.path);
     try {
       final contents = await file.readAsBytes();
       final archive = ZipDecoder().decodeBytes(contents);
       final containerEntry = archive.findFile('META-INF/container.xml');
       if (containerEntry == null) {
-        return EpubBook(path: file.path, title: fallbackTitle);
+        return EpubBook(path: path, title: fallbackTitle);
       }
 
       final container = XmlDocument.parse(utf8.decode(containerEntry.content as List<int>));
       final rootfiles = container.findAllElements('rootfile');
       if (rootfiles.isEmpty) {
-        return EpubBook(path: file.path, title: fallbackTitle);
+        return EpubBook(path: path, title: fallbackTitle);
       }
 
       final packagePath = rootfiles.first.getAttribute('full-path');
       final packageEntry = packagePath == null ? null : archive.findFile(packagePath);
       if (packageEntry == null) {
-        return EpubBook(path: file.path, title: fallbackTitle);
+        return EpubBook(path: path, title: fallbackTitle);
       }
 
       final package = XmlDocument.parse(utf8.decode(packageEntry.content as List<int>));
       const dcNamespace = 'http://purl.org/dc/elements/1.1/';
-      final title = _metadataValue(package, 'title', dcNamespace) ?? fallbackTitle;
+      final metadataTitle = _metadataValue(package, 'title', dcNamespace) ?? fallbackTitle;
       final author = _metadataValue(package, 'creator', dcNamespace);
       return EpubBook(
-        path: file.path,
-        title: title,
+        path: path,
+        title: metadataTitle,
         author: author,
         wordCount: _countWords(archive),
       );
     } catch (_) {
       // Keep a discovered EPUB in the library even if its metadata is damaged.
-      return EpubBook(path: file.path, title: fallbackTitle);
+      return EpubBook(path: path, title: fallbackTitle);
     }
   }
 

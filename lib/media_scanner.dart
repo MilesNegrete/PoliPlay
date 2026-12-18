@@ -20,6 +20,15 @@ class MediaScanner {
     '.ape', '.mid', '.midi', '.amr', '.3ga',
   };
 
+  static MediaKind? kindFor(String name) {
+    final dot = name.lastIndexOf('.');
+    if (dot < 0) return null;
+    final extension = name.substring(dot).toLowerCase();
+    if (_videoExtensions.contains(extension)) return MediaKind.video;
+    if (_audioExtensions.contains(extension)) return MediaKind.music;
+    return null;
+  }
+
   Future<List<LibraryMediaFile>> scan(String folderPath) async {
     final folder = Directory(folderPath);
     if (!await folder.exists()) {
@@ -30,14 +39,7 @@ class MediaScanner {
     await for (final entity in folder.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final name = entity.path.split(Platform.pathSeparator).last;
-      final dot = name.lastIndexOf('.');
-      if (dot < 0) continue;
-      final extension = name.substring(dot).toLowerCase();
-      final kind = _videoExtensions.contains(extension)
-          ? MediaKind.video
-          : _audioExtensions.contains(extension)
-              ? MediaKind.music
-              : null;
+      final kind = kindFor(name);
       if (kind != null) media.add(LibraryMediaFile(path: entity.path, name: name, kind: kind));
     }
     media.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));

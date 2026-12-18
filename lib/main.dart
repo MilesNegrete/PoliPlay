@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'android_library.dart';
 import 'epub_scanner.dart';
 import 'epub_reader_page.dart';
 import 'photo_scanner.dart';
@@ -58,6 +59,7 @@ class _HomePageState extends State<HomePage> {
   _ContinueItem? _lastSelected;
   String _statsPeriod = 'week';
   String? _scannedFolderPath;
+  bool _isPickingFolder = false;
   bool _isScanning = false;
   bool _isLoadingLibrary = true;
 
@@ -234,10 +236,22 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openBook(EpubBook book) async {
+    final String localPath;
+    try {
+      localPath = await AndroidLibrary.localFile(book.path);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open this book: $error')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     var selectedBook = book;
     if (book.wordCount == 0) {
       try {
-        selectedBook = await _epubScanner.readBook(book.path);
+        selectedBook = await _epubScanner.readBook(localPath, source: book.path, title: book.title);
         if (mounted) {
           setState(() {
             _books = [for (final current in _books) current.path == book.path ? selectedBook : current];
@@ -265,7 +279,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => EpubReaderPage(
-        path: selectedBook.path,
+        path: localPath,
         title: selectedBook.title,
         author: selectedBook.author,
         wordCount: selectedBook.wordCount,
@@ -326,20 +340,25 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _scanFolder() async {
-    if (_isScanning || _isLoadingLibrary) return;
+    if (_isPickingFolder || _isScanning || _isLoadingLibrary) return;
 
     String? folderPath;
+    _isPickingFolder = true;
     try {
-      folderPath = await FilePicker.platform.getDirectoryPath(
-        dialogTitle: 'Choose a folder to scan for books, photos, videos, and music',
-        initialDirectory: _scannedFolderPath,
-      );
+      folderPath = Platform.isAndroid
+          ? await AndroidLibrary.pickFolder(_scannedFolderPath)
+          : await FilePicker.platform.getDirectoryPath(
+              dialogTitle: 'Choose a folder to scan for books, photos, videos, and music',
+              initialDirectory: _scannedFolderPath,
+            );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not open the folder picker: $error')),
       );
       return;
+    } finally {
+      _isPickingFolder = false;
     }
     if (folderPath == null || !mounted) return;
 
@@ -348,24 +367,24 @@ class _HomePageState extends State<HomePage> {
     });
 
     try {
-      final books = await _epubScanner.scan(folderPath);
-      final photos = await _photoScanner.scan(folderPath);
-      final mediaFiles = await _mediaScanner.scan(folderPath);
+      final snapshot = Platform.isAndroid
+          ? await _scanAndroidFolder(folderPath)
+          : LibrarySnapshot(
+              folderPath: folderPath,
+              books: await _epubScanner.scan(folderPath),
+              photos: await _photoScanner.scan(folderPath),
+              mediaFiles: await _mediaScanner.scan(folderPath),
+            );
       if (!mounted) return;
       setState(() {
-        _books = books;
-        _photos = photos;
-        _mediaFiles = mediaFiles;
+        _books = snapshot.books;
+        _photos = snapshot.photos;
+        _mediaFiles = snapshot.mediaFiles;
         _scannedFolderPath = folderPath;
         _isScanning = false;
       });
       try {
-        await _libraryStore.save(LibrarySnapshot(
-          folderPath: folderPath,
-          books: books,
-          photos: photos,
-          mediaFiles: mediaFiles,
-        ));
+        await _libraryStore.save(snapshot);
       } catch (error) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -379,6 +398,38 @@ class _HomePageState extends State<HomePage> {
         SnackBar(content: Text('Could not scan this folder: $error')),
       );
     }
+  }
+
+  Future<LibrarySnapshot> _scanAndroidFolder(String folderUri) async {
+    final books = <EpubBook>[];
+    final photos = <LibraryPhoto>[];
+    final media = <LibraryMediaFile>[];
+    for (final file in await AndroidLibrary.listFiles(folderUri)) {
+      if (file.name.toLowerCase().endsWith('.epub')) {
+        final title = file.name.substring(0, file.name.length - 5);
+        String? temporaryPath;
+        try {
+          temporaryPath = await AndroidLibrary.localFile(file.uri, temporary: true);
+          books.add(await _epubScanner.readBook(temporaryPath, source: file.uri, title: title));
+        } catch (_) {
+          books.add(EpubBook(path: file.uri, title: title));
+        } finally {
+          if (temporaryPath != null) {
+            try {
+              await File(temporaryPath).delete();
+            } on FileSystemException {
+              // Android can evict temporary files from the app cache.
+            }
+          }
+        }
+      } else if (PhotoScanner.supports(file.name)) {
+        photos.add(LibraryPhoto(path: file.uri, name: file.name));
+      } else {
+        final kind = MediaScanner.kindFor(file.name);
+        if (kind != null) media.add(LibraryMediaFile(path: file.uri, name: file.name, kind: kind));
+      }
+    }
+    return LibrarySnapshot(folderPath: folderUri, books: books, photos: photos, mediaFiles: media);
   }
 
   void _showNavigation(BuildContext context) {
@@ -830,7 +881,8 @@ class _BookList extends StatelessWidget {
                           Text(book.author!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 12)),
                         ],
                         const SizedBox(height: 4),
-                        Text(book.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 10)),
+                        if (!AndroidLibrary.isContentUri(book.path))
+                          Text(book.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 10)),
                       ])),
                       const SizedBox(width: 12),
                       const Icon(Icons.menu_book_rounded, color: _muted, size: 19),
@@ -877,8 +929,11 @@ class _PhotoGrid extends StatelessWidget {
                     child: Column(children: [
                       Expanded(
                         child: SizedBox.expand(
-                          child: Image.file(File(photo.path), fit: BoxFit.cover,
-                            errorBuilder: (context, error, stack) => const ColoredBox(
+                          child: _LibraryImage(
+                            path: photo.path,
+                            fit: BoxFit.cover,
+                            thumbnail: true,
+                            unavailable: const ColoredBox(
                               color: Color(0xFFECEDE8), child: Center(child: Icon(Icons.broken_image_outlined, color: _muted, size: 34)),
                             ),
                           ),
@@ -913,9 +968,64 @@ class _PhotoViewer extends StatelessWidget {
         body: Center(child: InteractiveViewer(
           minScale: 0.5,
           maxScale: 5,
-          child: Image.file(File(photo.path), fit: BoxFit.contain),
+          child: _LibraryImage(
+            path: photo.path,
+            fit: BoxFit.contain,
+            unavailable: const Text('Photo unavailable. Select the library folder again.',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
         )),
       );
+}
+
+class _LibraryImage extends StatefulWidget {
+  const _LibraryImage({
+    required this.path,
+    required this.fit,
+    required this.unavailable,
+    this.thumbnail = false,
+  });
+
+  final String path;
+  final BoxFit fit;
+  final Widget unavailable;
+  final bool thumbnail;
+
+  @override
+  State<_LibraryImage> createState() => _LibraryImageState();
+}
+
+class _LibraryImageState extends State<_LibraryImage> {
+  late Future<String> _localPath = AndroidLibrary.localFile(widget.path);
+
+  @override
+  void didUpdateWidget(covariant _LibraryImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) _localPath = AndroidLibrary.localFile(widget.path);
+  }
+
+  Widget _image(String path) => Image.file(
+    File(path),
+    fit: widget.fit,
+    cacheWidth: widget.thumbnail && AndroidLibrary.isContentUri(widget.path) ? 480 : null,
+    errorBuilder: (_, _, _) => widget.unavailable,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AndroidLibrary.isContentUri(widget.path)) return _image(widget.path);
+    return FutureBuilder<String>(
+      future: _localPath,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return widget.unavailable;
+        final path = snapshot.data;
+        return snapshot.connectionState == ConnectionState.done && path != null
+            ? _image(path)
+            : const SizedBox.shrink();
+      },
+    );
+  }
 }
 
 class _MediaFileList extends StatelessWidget {

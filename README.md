@@ -16,4 +16,6 @@ Use Flutter 3.50.3 (which includes Dart 3.14.3) to match the project's lockfile.
 
 The macOS app uses Swift Package Manager and runs in the App Sandbox. Select a folder in My library to grant read-only access. PoliPlay saves a security-scoped bookmark with the index. If the folder moves or access is revoked, select it again to rescan.
 
+On Android, choose the media folder in the system picker and tap **Use this folder**. PoliPlay retains read access across restarts. If you scanned a folder in 0.1.0 or Android revoked access, select the folder again.
+
 The Rust server is still planned for other media types; local media scanning currently reads folders directly.
