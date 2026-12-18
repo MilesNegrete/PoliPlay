@@ -108,7 +108,7 @@ def tap(node):
 
 def tap_label(*names):
     expected = {name.casefold() for name in names}
-    tap(wait_for(" / ".join(names), expected.__contains__))
+    tap(wait_for(" / ".join(names), lambda label: label.split("\n", 1)[0] in expected))
 
 
 def save_screen(name):
