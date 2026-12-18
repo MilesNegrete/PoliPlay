@@ -1,0 +1,90 @@
+name: Android folder scan diagnostic
+
+on:
+  push:
+    branches: [android-scan-diagnostic]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EVIDENCE: ${{ runner.temp }}/poliplay-evidence
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the Android 16 emulator
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/poliplay-sdk"
+          archive="$RUNNER_TEMP/android-tools.zip"
+          curl --fail --silent --show-error --location \
+            https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$archive"
+          printf '%s  %s\n' '004febf4fc1c08a429c3a8bb9811ce5b48c69652' "$archive" | sha1sum --check
+          mkdir -p "$sdk/cmdline-tools" "$EVIDENCE"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null)
+          image='system-images;android-36;google_apis;x86_64'
+          "$manager" --sdk_root="$sdk" platform-tools emulator "$image"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          "$sdk/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name PoliPlayApi36 --package "$image" --device pixel_7 <<< no
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "$sdk/emulator" >> "$GITHUB_PATH"
+      - name: Boot emulator and test the released APK
+        shell: bash
+        run: |
+          apk="$RUNNER_TEMP/app-debug.apk"
+          curl --fail --silent --show-error --location \
+            https://github.com/MilesNegrete/PoliPlay/releases/download/v0.1.0-android-test.2/app-debug.apk -o "$apk"
+          printf '%s  %s\n' 'e1b78f02df2191d4d3a08581fe0c4c934a3e026d486b102304388e1e2952f7e6' "$apk" | sha256sum --check
+          accel=off
+          if [[ -c /dev/kvm ]]; then
+            sudo chown "$(id -u)" /dev/kvm
+            if emulator -accel-check > "$EVIDENCE/acceleration.txt" 2>&1; then accel=on; fi
+          fi
+          echo "Emulator acceleration: $accel" >> "$GITHUB_STEP_SUMMARY"
+          emulator -avd PoliPlayApi36 -accel "$accel" -no-window -no-audio -no-snapshot \
+            -no-boot-anim -gpu swiftshader_indirect -memory 3072 > "$EVIDENCE/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..150}; do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::Android emulator exited during boot."
+              tail -n 30 "$EVIDENCE/emulator.log"
+              exit 1
+            fi
+            sleep 3
+          done
+          if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
+            echo "::error::Android 16 did not finish booting."
+            exit 1
+          fi
+          adb shell input keyevent 82
+          adb shell wm size 720x1280
+          adb shell wm density 280
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install "$apk"
+          python3 .github/scripts/android-scan-diagnostic.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: poliplay-android-scan-evidence
+          path: ${{ env.EVIDENCE }}
+          if-no-files-found: ignore
