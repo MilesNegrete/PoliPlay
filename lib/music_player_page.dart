@@ -27,7 +27,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   void initState() {
     super.initState();
     unawaited(_command('open', {'path': widget.track.path, 'title': widget.track.name}));
-    _timer = Timer.periodic(const Duration(milliseconds: 400), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_opened && _seekPreview == null) unawaited(_command('state'));
     });
   }

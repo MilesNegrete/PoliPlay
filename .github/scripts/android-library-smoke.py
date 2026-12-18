@@ -99,7 +99,8 @@ def make_fixtures():
 
 def screen():
     result = shell(
-        "uiautomator dump /data/local/tmp/poliplay-window.xml >/dev/null && cat /data/local/tmp/poliplay-window.xml",
+        "window=/data/local/tmp/poliplay-window.xml; : > \"$window\"; "
+        "uiautomator dump \"$window\" >/dev/null && cat \"$window\"",
         check=False,
     )
     if result.returncode != 0:
