@@ -12,8 +12,6 @@ jobs:
   reproduce:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      EVIDENCE: ${{ runner.temp }}/poliplay-evidence
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -27,10 +25,11 @@ jobs:
         run: |
           sdk="$RUNNER_TEMP/poliplay-sdk"
           archive="$RUNNER_TEMP/android-tools.zip"
+          evidence="$RUNNER_TEMP/poliplay-evidence"
           curl --fail --silent --show-error --location \
             https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$archive"
           printf '%s  %s\n' '004febf4fc1c08a429c3a8bb9811ce5b48c69652' "$archive" | sha1sum --check
-          mkdir -p "$sdk/cmdline-tools" "$EVIDENCE"
+          mkdir -p "$sdk/cmdline-tools" "$evidence"
           unzip -q "$archive" -d "$sdk/cmdline-tools"
           mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
           manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
@@ -42,6 +41,7 @@ jobs:
             --name PoliPlayApi36 --package "$image" --device pixel_7 <<< no
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "EVIDENCE=$evidence" >> "$GITHUB_ENV"
           echo "$sdk/platform-tools" >> "$GITHUB_PATH"
           echo "$sdk/emulator" >> "$GITHUB_PATH"
       - name: Boot emulator and test the released APK
@@ -86,5 +86,5 @@ jobs:
         if: always()
         with:
           name: poliplay-android-scan-evidence
-          path: ${{ env.EVIDENCE }}
+          path: ${{ runner.temp }}/poliplay-evidence
           if-no-files-found: ignore
