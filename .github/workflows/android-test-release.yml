@@ -19,19 +19,34 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Flutter and Java
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter
         run: |
           flutter_sdk="$RUNNER_TEMP/flutter"
           git clone --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git "$flutter_sdk"
           test "$(git -C "$flutter_sdk" rev-parse HEAD)" = 493b58a7f990b9f69491a0116208c713946ece77
           echo "$flutter_sdk/bin" >> "$GITHUB_PATH"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
 
       - name: Install Android SDK packages
         run: |
-          (set +o pipefail; yes | sdkmanager --licenses >/dev/null)
-          sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          sdk="$RUNNER_TEMP/android-sdk"
+          tools_zip="$RUNNER_TEMP/android-tools.zip"
+          curl --fail --silent --show-error --location \
+            https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$tools_zip"
+          printf '%s  %s\n' '004febf4fc1c08a429c3a8bb9811ce5b48c69652' "$tools_zip" | sha1sum --check
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$tools_zip" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null)
+          "$manager" --sdk_root="$sdk" 'platform-tools' 'platforms;android-35' 'platforms;android-36' \
+            'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
 
       - name: Build and verify APK
         run: |
