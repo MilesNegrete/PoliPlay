@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:galley/galley.dart' as galley;
@@ -57,6 +57,59 @@ class _ReaderAppearance {
       );
 }
 
+// Galley owns the page layouts and chapter prefetcher. Keep one detached
+// session briefly so returning from the library can reuse both.
+class _RecentBook with WidgetsBindingObserver {
+  _RecentBook(this.path, this.stat, this.controller, this.book, this.appearance);
+
+  final String path;
+  final FileStat stat;
+  final galley.GalleyController controller;
+  final galley.EpubBook book;
+  final _ReaderAppearance appearance;
+  late final Timer _expiry;
+  static _RecentBook? _recent;
+
+  void retain() {
+    _recent?.discard();
+    _recent = this;
+    WidgetsBinding.instance.addObserver(this);
+    _expiry = Timer(const Duration(minutes: 2), discard);
+  }
+
+  static _RecentBook? take(String path, FileStat stat) {
+    final cached = _recent;
+    if (cached == null) return null;
+    if (cached.path != path ||
+        stat.type != FileSystemEntityType.file ||
+        cached.stat.modified != stat.modified ||
+        cached.stat.changed != stat.changed ||
+        cached.stat.size != stat.size ||
+        cached.controller.value.status is! galley.ReaderReady) {
+      cached.discard();
+      return null;
+    }
+    cached._detach();
+    return cached;
+  }
+
+  void _detach() {
+    _recent = null;
+    _expiry.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
+  @override
+  void didHaveMemoryPressure() => discard();
+
+  void discard() {
+    if (_recent != this) return;
+    _detach();
+    controller.dispose();
+    unawaited(book.close());
+  }
+}
+
 class EpubReaderPage extends StatefulWidget {
   const EpubReaderPage({
     super.key,
@@ -76,7 +129,8 @@ class EpubReaderPage extends StatefulWidget {
 }
 
 class _EpubReaderPageState extends State<EpubReaderPage> {
-  late final galley.GalleyController _controller;
+  late galley.GalleyController _controller;
+  FileStat? _fileStat;
   final _stateStore = ReaderStateStore();
   galley.EpubBook? _book;
   StreamSubscription<galley.ReaderEvent>? _eventSubscription;
@@ -93,7 +147,7 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
   void initState() {
     super.initState();
     _controller = galley.GalleyController();
-    _eventSubscription = _controller.events.listen(_handleReaderEvent);
+
     _lifecycleListener = AppLifecycleListener(
       onPause: _saveCurrentPosition,
       onHide: _saveCurrentPosition,
@@ -103,6 +157,22 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
 
   Future<void> _openBook() async {
     try {
+      final stat = await FileStat.stat(widget.path);
+      if (!mounted) return;
+      _fileStat = stat;
+      final cached = _RecentBook.take(widget.path, stat);
+      if (cached != null) {
+        _controller.dispose();
+        _controller = cached.controller;
+        _book = cached.book;
+        _appearance = cached.appearance;
+        _lastReadingProgress = _controller.value.progress;
+        _eventSubscription = _controller.events.listen(_handleReaderEvent);
+        setState(() => _isOpening = false);
+        return;
+      }
+
+      _eventSubscription = _controller.events.listen(_handleReaderEvent);
       final savedState = await _stateStore.load();
       if (!mounted) return;
       _appearance = _ReaderAppearance.fromJson(savedState.settings);
@@ -258,9 +328,17 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
     _positionSaveTimer?.cancel();
     unawaited(_eventSubscription?.cancel());
     _lifecycleListener?.dispose();
-    _controller.dispose();
     final book = _book;
-    if (book != null) unawaited(book.close());
+    final stat = _fileStat;
+    final state = _controller.value;
+    if (book != null && stat != null && !_isOpening && _error == null &&
+        state.status is galley.ReaderReady && !state.isRepaginating) {
+      _controller.clearSelection();
+      _RecentBook(widget.path, stat, _controller, book, _appearance).retain();
+    } else {
+      _controller.dispose();
+      if (book != null) unawaited(book.close());
+    }
     super.dispose();
   }
 
@@ -324,7 +402,7 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
           actions: [
             IconButton(
               tooltip: 'Reader settings',
-              onPressed: _showSettings,
+              onPressed: _isOpening ? null : _showSettings,
               icon: const Icon(Icons.text_format_rounded),
             ),
             IconButton(
@@ -355,11 +433,14 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      galley.GalleyReader(controller: _controller),
+                      galley.GalleyReader(
+                        controller: _controller,
+                        turnDuration: const Duration(milliseconds: 140),
+                      ),
                       if (_isOpening || state.status is galley.ReaderOpening)
                         ColoredBox(
                           color: _appearance.isDark ? _darkReaderBackground : _lightReaderBackground,
-                          child: Center(child: CircularProgressIndicator()),
+                          child: const Center(child: CircularProgressIndicator()),
                         ),
                     ],
                   );
@@ -458,11 +539,9 @@ class _ReaderSettingsSheet extends StatelessWidget {
                     divisions: 8,
                     label: '${current.fontSize.round()} pt',
                     onChanged: (value) {
-                      final updated = current.copyWith(fontSize: value);
-                      current = updated;
-                      setSheetState(() {});
-                      onChanged(updated);
+                      setSheetState(() => current = current.copyWith(fontSize: value));
                     },
+                    onChangeEnd: (_) => onChanged(current),
                   ),
                   const SizedBox(height: 8),
                   SegmentedButton<bool>(
