@@ -14,6 +14,18 @@ class EpubBook {
 }
 
 class EpubScanner {
+  static bool isEpub(String name, [String? mimeType]) =>
+      name.trim().toLowerCase().endsWith('.epub') ||
+      mimeType?.split(';').first.trim().toLowerCase() == 'application/epub+zip';
+
+  static String titleFromName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.toLowerCase().endsWith('.epub') && trimmed.length > 5) {
+      return trimmed.substring(0, trimmed.length - 5);
+    }
+    return trimmed.isEmpty ? 'Untitled EPUB' : trimmed;
+  }
+
   Future<EpubBook> readBook(String path, {String? source, String? title}) =>
       _readBook(File(path), source: source, title: title);
 

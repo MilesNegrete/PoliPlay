@@ -13,15 +13,30 @@ class AndroidLibrary {
         if (isContentUri(previousFolder)) 'initialUri': previousFolder,
       });
 
-  static Future<List<({String uri, String name})>> listFiles(String uri) async {
+  static Future<List<({String uri, String name, String mimeType})>> listFiles(String uri) async {
     final result = await _channel.invokeListMethod<Map<Object?, Object?>>(
       'listFiles',
       {'uri': uri},
     );
     return [
       for (final file in result ?? const [])
-        (uri: file['uri'] as String, name: file['name'] as String),
+        (
+          uri: file['uri'] as String,
+          name: file['name'] as String,
+          mimeType: file['mimeType'] as String,
+        ),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  // A document can be reached through more than one persisted tree grant.
+  static String documentKey(String source) {
+    final uri = Uri.tryParse(source);
+    if (uri?.scheme != 'content') return source;
+    final segments = uri!.pathSegments;
+    if (segments.length != 4 || segments[0] != 'tree' || segments[2] != 'document') return source;
+    return Uri(scheme: 'content', userInfo: uri.userInfo, host: uri.host,
+      pathSegments: ['document', segments[3]],
+    ).toString();
   }
 
   static Future<String> localFile(String source, {bool temporary = false}) async {

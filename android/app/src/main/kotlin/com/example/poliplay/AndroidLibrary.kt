@@ -92,13 +92,14 @@ internal class AndroidLibrary(private val activity: Activity) {
             cursor.use {
                 while (it.moveToNext()) {
                     val id = it.getString(0) ?: continue
-                    val name = it.getString(1) ?: continue
                     val mimeType = it.getString(2)
                     if (mimeType == Document.MIME_TYPE_DIR) {
                         pending.add(id)
                     } else if (it.getInt(3) and Document.FLAG_VIRTUAL_DOCUMENT == 0) {
                         val document = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-                        files.add(mapOf("uri" to document.toString(), "name" to name))
+                        val name = it.getString(1)?.takeUnless { value -> value.isBlank() }
+                            ?: id.substringAfterLast('/').substringAfterLast(':')
+                        files.add(mapOf("uri" to document.toString(), "name" to name, "mimeType" to mimeType.orEmpty()))
                     }
                 }
             }

@@ -10,6 +10,7 @@ import 'epub_reader_page.dart';
 import 'photo_scanner.dart';
 import 'media_scanner.dart';
 import 'library_store.dart';
+import 'music_player_page.dart';
 import 'reader_state_store.dart';
 
 void main() => runApp(const PoliPlayApp());
@@ -51,6 +52,7 @@ class _HomePageState extends State<HomePage> {
   final _photoScanner = PhotoScanner();
   final _mediaScanner = MediaScanner();
   final _libraryStore = LibraryStore();
+  AndroidLibraryIndex _androidIndex = const AndroidLibraryIndex();
   final _readerStateStore = ReaderStateStore();
   List<EpubBook> _books = const [];
   List<LibraryPhoto> _photos = const [];
@@ -166,7 +168,13 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _restoreLibrary() async {
     try {
-      final snapshot = await _libraryStore.load();
+      final LibrarySnapshot? snapshot;
+      if (Platform.isAndroid) {
+        _androidIndex = await _libraryStore.loadAndroid();
+        snapshot = _androidIndex.library;
+      } else {
+        snapshot = await _libraryStore.load();
+      }
       final readerState = await _readerStateStore.load();
       if (!mounted) return;
       _wordsByDay = readerState.wordsByDay;
@@ -181,13 +189,9 @@ class _HomePageState extends State<HomePage> {
           _lastSelected = null;
         }
       }
-      if (snapshot != null) {
-        setState(() {
-          _books = snapshot.books;
-          _photos = snapshot.photos;
-          _mediaFiles = snapshot.mediaFiles;
-          _scannedFolderPath = snapshot.folderPath;
-        });
+      final restored = snapshot;
+      if (restored != null) {
+        setState(() => _showLibrary(restored));
       }
     } catch (error) {
       if (mounted) {
@@ -198,6 +202,13 @@ class _HomePageState extends State<HomePage> {
     } finally {
       if (mounted) setState(() => _isLoadingLibrary = false);
     }
+  }
+
+  void _showLibrary(LibrarySnapshot snapshot) {
+    _books = snapshot.books;
+    _photos = snapshot.photos;
+    _mediaFiles = snapshot.mediaFiles;
+    _scannedFolderPath = snapshot.folderPath;
   }
 
   int get _wordsReadForPeriod {
@@ -256,7 +267,10 @@ class _HomePageState extends State<HomePage> {
           setState(() {
             _books = [for (final current in _books) current.path == book.path ? selectedBook : current];
           });
-          if (_scannedFolderPath != null) {
+          if (Platform.isAndroid && !_isScanning) {
+            _androidIndex = _androidIndex.replacingBook(selectedBook);
+            unawaited(_libraryStore.saveAndroid(_androidIndex).catchError((_) {}));
+          } else if (!Platform.isAndroid && _scannedFolderPath != null) {
             unawaited(_libraryStore.save(LibrarySnapshot(
               folderPath: _scannedFolderPath,
               books: _books,
@@ -301,6 +315,12 @@ class _HomePageState extends State<HomePage> {
       title: file.name,
     ));
     if (!mounted) return;
+    if (Platform.isAndroid && file.kind == MediaKind.music) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => MusicPlayerPage(track: file),
+      ));
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -367,20 +387,27 @@ class _HomePageState extends State<HomePage> {
     });
 
     try {
-      final snapshot = Platform.isAndroid
-          ? await _scanAndroidFolder(folderPath)
-          : LibrarySnapshot(
-              folderPath: folderPath,
-              books: await _epubScanner.scan(folderPath),
-              photos: await _photoScanner.scan(folderPath),
-              mediaFiles: await _mediaScanner.scan(folderPath),
-            );
+      if (Platform.isAndroid) {
+        final folder = await _scanAndroidFolder(folderPath);
+        final next = _androidIndex.replacingFolder(folder);
+        await _libraryStore.saveAndroid(next);
+        if (!mounted) return;
+        setState(() {
+          _androidIndex = next;
+          _showLibrary(next.library);
+          _isScanning = false;
+        });
+        return;
+      }
+      final snapshot = LibrarySnapshot(
+        folderPath: folderPath,
+        books: await _epubScanner.scan(folderPath),
+        photos: await _photoScanner.scan(folderPath),
+        mediaFiles: await _mediaScanner.scan(folderPath),
+      );
       if (!mounted) return;
       setState(() {
-        _books = snapshot.books;
-        _photos = snapshot.photos;
-        _mediaFiles = snapshot.mediaFiles;
-        _scannedFolderPath = folderPath;
+        _showLibrary(snapshot);
         _isScanning = false;
       });
       try {
@@ -405,8 +432,8 @@ class _HomePageState extends State<HomePage> {
     final photos = <LibraryPhoto>[];
     final media = <LibraryMediaFile>[];
     for (final file in await AndroidLibrary.listFiles(folderUri)) {
-      if (file.name.toLowerCase().endsWith('.epub')) {
-        final title = file.name.substring(0, file.name.length - 5);
+      if (EpubScanner.isEpub(file.name, file.mimeType)) {
+        final title = EpubScanner.titleFromName(file.name);
         String? temporaryPath;
         try {
           temporaryPath = await AndroidLibrary.localFile(file.uri, temporary: true);
@@ -560,7 +587,7 @@ class _HomeDashboard extends StatelessWidget {
                     icon: Icons.headphones_outlined,
                     title: 'Music listened',
                     value: '—',
-                    caption: 'Listening time will appear when playback is available',
+                    caption: 'Listening time tracking is planned',
                   ),
                 ),
                 SizedBox(
