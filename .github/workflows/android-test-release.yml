@@ -1,0 +1,48 @@
+name: Android test release
+
+on:
+  push:
+    tags:
+      - 'v*-android-test.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter and Java
+        run: |
+          flutter_sdk="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git "$flutter_sdk"
+          test "$(git -C "$flutter_sdk" rev-parse HEAD)" = 493b58a7f990b9f69491a0116208c713946ece77
+          echo "$flutter_sdk/bin" >> "$GITHUB_PATH"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK packages
+        run: |
+          (set +o pipefail; yes | sdkmanager --licenses >/dev/null)
+          sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+
+      - name: Build and verify APK
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug --no-pub
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify build/app/outputs/flutter-apk/app-debug.apk
+
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/app/outputs/flutter-apk/app-debug.apk \
+            --verify-tag --prerelease --latest=false --title "PoliPlay Android test build ($GITHUB_REF_NAME)" \
+            --notes "Install app-debug.apk on an Android device to test PoliPlay. The APK is debug-signed and includes ARM64, ARMv7, and x86-64 builds."
