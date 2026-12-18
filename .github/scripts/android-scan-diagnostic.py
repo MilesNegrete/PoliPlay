@@ -46,7 +46,14 @@ def make_fixtures():
             f'<dc:title>{TITLE}</dc:title><dc:identifier id="fixture">urn:poliplay:fixture</dc:identifier>'
             '<dc:language>en</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>'
             '</metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
             '</manifest><spine><itemref idref="chapter"/></spine></package>',
+        )
+        epub.writestr(
+            "nav.xhtml",
+            '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+            '<head><title>Contents</title></head><body><nav epub:type="toc"><ol><li>'
+            '<a href="chapter.xhtml">Fixture chapter</a></li></ol></nav></body></html>',
         )
         epub.writestr(
             "chapter.xhtml",
@@ -73,7 +80,7 @@ def make_fixtures():
 
 def screen():
     result = shell(
-        "uiautomator dump /sdcard/poliplay-window.xml >/dev/null && cat /sdcard/poliplay-window.xml",
+        "uiautomator dump /data/local/tmp/poliplay-window.xml >/dev/null && cat /data/local/tmp/poliplay-window.xml",
         check=False,
     )
     if result.returncode != 0:
@@ -135,12 +142,15 @@ def diagnose():
     tap_label("Library", "My library")
     tap_label("More options")
     tap_label("Scan folder for all media")
-    tap_label("Show roots", "Open from", "Show navigation drawer")
-    tap(wait_for("internal shared storage", lambda label: (
-        label in {"internal storage", "internal shared storage", "poliplay emulator"}
-        or label.startswith(("sdk_gphone", "sdk phone", "pixel", "android sdk built for"))
-    )))
-    tap_label("Documents")
+    picker_start = {"documents", "show roots", "open from", "show navigation drawer"}
+    entry = wait_for("Documents folder or storage menu", picker_start.__contains__)
+    tap(entry)
+    if not any(label.casefold() == "documents" for label in labels(entry)):
+        tap(wait_for("internal shared storage", lambda label: (
+            label in {"internal storage", "internal shared storage", "poliplay emulator"}
+            or label.startswith(("sdk_gphone", "sdk phone", "pixel", "android sdk built for"))
+        )))
+        tap_label("Documents")
     tap_label("PoliPlayTest")
     save_screen("01-selected-folder")
     tap_label("Use this folder")
