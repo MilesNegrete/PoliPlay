@@ -8,6 +8,8 @@ import 'epub_scanner.dart';
 import 'epub_reader_page.dart';
 import 'photo_scanner.dart';
 import 'media_scanner.dart';
+import 'mini_player.dart';
+import 'music_player.dart';
 import 'library_store.dart';
 import 'reader_state_store.dart';
 
@@ -45,6 +47,19 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  late final _music = MusicPlayer((message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  });
+
+  @override
+  void dispose() {
+    _music.dispose();
+    super.dispose();
+  }
+
   int _selectedNav = 0;
   final _epubScanner = EpubScanner();
   final _photoScanner = PhotoScanner();
@@ -140,6 +155,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   ),
+                  MiniPlayer(player: _music),
                 ],
               ),
             ),
@@ -287,10 +303,14 @@ class _HomePageState extends State<HomePage> {
       title: file.name,
     ));
     if (!mounted) return;
+    if (file.kind == MediaKind.music) {
+      await _music.open(file, _mediaFiles);
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: Icon(file.kind == MediaKind.video ? Icons.movie_outlined : Icons.music_note_outlined),
+        icon: const Icon(Icons.movie_outlined),
         title: Text(file.name),
         content: SelectableText('${file.path}\n\nPlayback is not available yet.'),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
@@ -509,7 +529,7 @@ class _HomeDashboard extends StatelessWidget {
                     icon: Icons.headphones_outlined,
                     title: 'Music listened',
                     value: '—',
-                    caption: 'Listening time will appear when playback is available',
+                    caption: 'Listening time tracking coming soon',
                   ),
                 ),
                 SizedBox(
