@@ -157,7 +157,7 @@ def capture_storage_access():
     return details
 
 
-def choose_folder(name):
+def choose_folder(name, fresh=True):
     tap_label("More options")
     tap_label("Scan folder for all media")
     picker_start = {name.casefold(), "documents", "show roots", "open from", "show navigation drawer"}
@@ -174,8 +174,11 @@ def choose_folder(name):
         tap(entry)
     tap_label(name)
     tap_label("Use this folder")
-    confirm = wait_for("folder confirmation or return to the app",
-                       lambda label: label in {"allow", "more options"}, require_enabled=True)
+    if fresh:
+        tap_label("Allow")
+        return
+    confirm = wait_for("folder confirmation or return to the library",
+                       lambda label: label in {"allow", "your media library"}, require_enabled=True)
     if any(label.casefold() == "allow" for label in labels(confirm)):
         tap(confirm)
 
@@ -193,7 +196,11 @@ def wait_for_library(expected_titles, previous_inode=None):
                 assert all(book["path"].startswith("content://") for book in books), library
                 return library
         time.sleep(1)
-    raise RuntimeError(f"Library did not contain {expected_titles}. Last index: {snapshot.stdout!r}")
+    visible = [label for node in screen() for label in labels(node) if label]
+    raise RuntimeError(
+        f"Library did not contain {expected_titles}. Last index: {snapshot.stdout!r}. "
+        f"Visible labels: {visible}"
+    )
 
 
 def library_inode():
@@ -277,7 +284,7 @@ def diagnose():
     assert [photo["name"] for folder in library["folders"] for photo in folder["photos"]] == [PHOTO]
     assert [track["name"] for folder in library["folders"] for track in folder["mediaFiles"]] == [TRACK]
     previous_inode = library_inode()
-    choose_folder("PoliPlayOther")
+    choose_folder("PoliPlayOther", fresh=False)
     assert len(wait_for_library([TITLE, OTHER_TITLE], previous_inode)["folders"]) == 2
     save_screen("01-two-folders")
     capture_storage_access()
