@@ -221,7 +221,7 @@ def wait_for_media_state(expected):
         dump = shell("dumpsys", "media_session").stdout.decode(errors="replace")
         (EVIDENCE / "media-session.txt").write_text(dump)
         match = re.search(
-            rf"package={re.escape(PACKAGE)}\b.*?state=PlaybackState \{{state=(\d+), position=(-?\d+)",
+            rf"package={re.escape(PACKAGE)}\b.*?state=PlaybackState \{{state=(?:[A-Z_]+\()?(\d+)\)?, position=(-?\d+)",
             dump, re.DOTALL,
         )
         if match and int(match[1]) in expected:
@@ -229,7 +229,8 @@ def wait_for_media_state(expected):
         if not match and None in expected:
             return 0
         time.sleep(0.5)
-    raise RuntimeError(f"Android media session did not reach {expected}. Last state: {match}")
+    states = [line.strip() for line in dump.splitlines() if "state=PlaybackState" in line]
+    raise RuntimeError(f"Android media session did not reach {expected}. Last states: {states}")
 
 
 def test_music():
@@ -262,7 +263,13 @@ def test_music():
     shell("input", "keyevent", "224")  # KEYCODE_WAKEUP
     shell("input", "keyevent", "82")
     shell("cmd", "statusbar", "expand-notifications")
-    tap(wait_for("notification Play control", lambda label: label in {"play", "resume"}))
+    is_play = lambda label: label in {"play", "resume"} or label.startswith(("play ", "resume "))
+    try:
+        play_button = wait_for("notification Play control", is_play, seconds=12)
+    except RuntimeError:
+        shell("cmd", "statusbar", "expand-settings")
+        play_button = wait_for("system media Play control", is_play)
+    tap(play_button)
     wait_for_media_state({3})
     shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
