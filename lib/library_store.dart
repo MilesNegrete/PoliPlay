@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'epub_scanner.dart';
 import 'media_scanner.dart';
@@ -36,6 +37,8 @@ class LibraryStore {
     } else if (Platform.isWindows) {
       basePath = environment['APPDATA'] ??
           '${environment['USERPROFILE'] ?? Directory.current.path}/AppData/Roaming';
+    } else if (Platform.isAndroid) {
+      basePath = (await getApplicationSupportDirectory()).path;
     } else {
       throw UnsupportedError('Persistent library storage is not configured for this platform.');
     }

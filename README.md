@@ -8,10 +8,11 @@ The front end is built with Flutter. Home shows estimated words read for the sel
 
 ## Running locally
 
-Use Flutter 3.47 or later with Dart 3.13 or later. Run `flutter pub get` from the project root.
+Use Flutter 3.50.3 (which includes Dart 3.14.3) to match the project's lockfile. Run `flutter pub get --enforce-lockfile` from the project root.
 
 - On Linux, run `flutter run -d linux`.
 - On macOS, install full Xcode, open it to complete setup, and check `flutter doctor -v`. Run `flutter run -d macos`. Use `flutter build macos --release` for a release build.
+- For Android, install the Android SDK and accept its licenses with `flutter doctor --android-licenses`. Run `flutter build apk --debug` to build `build/app/outputs/flutter-apk/app-debug.apk`, or use `flutter run` with an Android device or emulator.
 
 The macOS app uses Swift Package Manager and runs in the App Sandbox. Select a folder in My library to grant read-only access. PoliPlay saves a security-scoped bookmark with the index. If the folder moves or access is revoked, select it again to rescan.
 
