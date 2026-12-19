@@ -315,7 +315,7 @@ class _HomePageState extends State<HomePage> {
       title: file.name,
     ));
     if (!mounted) return;
-    if (Platform.isAndroid && file.kind == MediaKind.music) {
+    if ((Platform.isAndroid || Platform.isWindows) && file.kind == MediaKind.music) {
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => MusicPlayerPage(track: file),
       ));

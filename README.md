@@ -11,6 +11,7 @@ The front end is built with Flutter. Home shows estimated words read for the sel
 Use Flutter 3.50.3 (which includes Dart 3.14.3) to match the project's lockfile. Run `flutter pub get --enforce-lockfile` from the project root.
 
 - On Linux, run `flutter run -d linux`.
+- On Windows, install Visual Studio's **Desktop development with C++** workload and a Windows SDK. Run `flutter run -d windows` or build with `flutter build windows --release`.
 - On macOS, install full Xcode, open it to complete setup, and check `flutter doctor -v`. Run `flutter run -d macos`. Use `flutter build macos --release` for a release build.
 - For Android, install the Android SDK and accept its licenses with `flutter doctor --android-licenses`. Run `flutter build apk --debug` to build `build/app/outputs/flutter-apk/app-debug.apk`, or use `flutter run` with an Android device or emulator.
 
@@ -18,6 +19,8 @@ The macOS app uses Swift Package Manager and runs in the App Sandbox. Select a f
 
 On Android, choose a media folder in the system picker and tap **Use this folder**. Each new folder adds to My library. Rescanning refreshes the selected folder, and both the library and folder access persist across restarts. If Android revoked access or you scanned a folder in 0.1.0, select the folder again.
 
-Tap a song on Android to open its playback controls. Music can continue with the screen locked or while another app is open. Use Android's media notification to pause or resume, or use **Stop** in PoliPlay to end playback.
+On Windows and Android, select a song to play it. You can pause, resume, seek, or stop from **Now playing**. Going back to the library keeps the music playing. On Windows, playback depends on the installed audio codecs and ends when you close PoliPlay.
+
+On Android, music can continue with the screen locked or while another app is open. Use Android's media notification to pause or resume, or use **Stop** in PoliPlay to end playback.
 
 The Rust server is still planned for other media types; local media scanning currently reads folders directly.

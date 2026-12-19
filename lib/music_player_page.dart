@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +16,15 @@ class MusicPlayerPage extends StatefulWidget {
 }
 
 class _MusicPlayerPageState extends State<MusicPlayerPage> {
-  static const _channel = MethodChannel('poliplay/android_music');
+  static final _channel = MethodChannel(
+    Platform.isWindows ? 'poliplay/windows_music' : 'poliplay/android_music',
+  );
+
+  Future<void> _open() => _command('open', {
+    'path': widget.track.path,
+    'title': widget.track.name,
+  });
+
   late final Timer _timer;
   Map<Object?, Object?> _state = const {};
   bool _pending = false;
@@ -26,8 +35,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(_command('open', {'path': widget.track.path, 'title': widget.track.name}));
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+    unawaited(_open());
+    final interval = Platform.isWindows ? const Duration(milliseconds: 500) : const Duration(seconds: 2);
+    _timer = Timer.periodic(interval, (_) {
       if (_opened && _seekPreview == null) unawaited(_command('state'));
     });
   }
@@ -51,7 +61,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       });
       if (name == 'stop') Navigator.of(context).pop();
     } on PlatformException catch (error) {
-      if (mounted) setState(() => _commandError = error.message ?? 'Android could not play this track.');
+      if (mounted) setState(() => _commandError = error.message ?? 'Playback failed.');
     } finally {
       _pending = false;
     }
@@ -111,7 +121,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 FilledButton.icon(
                   onPressed: loading && error == null ? null : () {
                     if (!current || error != null) {
-                      unawaited(_command('open', {'path': widget.track.path, 'title': widget.track.name}));
+                      unawaited(_open());
                     } else {
                       unawaited(_command(playing ? 'pause' : 'play'));
                     }
