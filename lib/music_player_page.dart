@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'media_scanner.dart';
@@ -32,15 +32,18 @@ class _MusicShellState extends State<MusicShell> {
       Expanded(
         child: RepaintBoundary(
           child: Navigator(
-            onGenerateRoute: (settings) =>
-                MaterialPageRoute<void>(settings: settings, builder: (_) => widget.builder(queue)),
+            onGenerateRoute: (settings) => MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => widget.builder(queue),
+            ),
           ),
         ),
       ),
       ListenableBuilder(
         listenable: queue,
-        builder: (_, _) =>
-            queue.current == null ? const SizedBox.shrink() : MusicPlayerPage.banner(queue: queue),
+        builder: (_, _) => queue.current == null
+            ? const SizedBox.shrink()
+            : MusicPlayerPage.banner(queue: queue),
       ),
     ],
   );
@@ -69,8 +72,16 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
 
   Map<String, Object> _settings() {
     final queue = widget.queue!;
-    _lastSettings = (volume: queue.volume, muted: queue.muted, loop: queue.replayOnEnd);
-    return {'volume': queue.volume, 'muted': queue.muted, 'loop': queue.replayOnEnd};
+    _lastSettings = (
+      volume: queue.volume,
+      muted: queue.muted,
+      loop: queue.replayOnEnd,
+    );
+    return {
+      'volume': queue.volume,
+      'muted': queue.muted,
+      'loop': queue.replayOnEnd,
+    };
   }
 
   Future<void> _open() => _command('open', {
@@ -92,7 +103,12 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       unawaited(_command('play'));
     }
     if (queue != null &&
-        _lastSettings != (volume: queue.volume, muted: queue.muted, loop: queue.replayOnEnd)) {
+        _lastSettings !=
+            (
+              volume: queue.volume,
+              muted: queue.muted,
+              loop: queue.replayOnEnd,
+            )) {
       unawaited(_command('settings', _settings()));
     }
   }
@@ -143,9 +159,13 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       return;
     }
     if (_timer != null) return;
-    final interval = Platform.isWindows ? const Duration(milliseconds: 500) : const Duration(seconds: 2);
+    final interval = Platform.isWindows
+        ? const Duration(milliseconds: 500)
+        : const Duration(seconds: 2);
     _timer = Timer.periodic(interval, (_) {
-      if (_opened && !_pending && _seekPreview == null) unawaited(_command('state'));
+      if (_opened && !_pending && _seekPreview == null) {
+        unawaited(_command('state'));
+      }
     });
   }
 
@@ -162,8 +182,15 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   Future<void> _command(String name, [Map<String, Object>? args]) async {
     _pending = true;
     try {
-      final state = await _channel.invokeMapMethod<Object?, Object?>(name, args);
-      if (!mounted || (widget.queue != null && widget.queue!.current?.path != widget.track.path)) return;
+      final state = await _channel.invokeMapMethod<Object?, Object?>(
+        name,
+        args,
+      );
+      if (!mounted ||
+          (widget.queue != null &&
+              widget.queue!.current?.path != widget.track.path)) {
+        return;
+      }
       final finished =
           name != 'stop' &&
           state?['path'] == widget.track.path &&
@@ -189,7 +216,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         }
       }
     } on PlatformException catch (error) {
-      if (mounted) setState(() => _commandError = error.message ?? 'Playback failed.');
+      if (mounted) {
+        setState(() => _commandError = error.message ?? 'Playback failed.');
+      }
     } finally {
       _pending = false;
     }
@@ -205,18 +234,24 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     final current = _state['path'] == widget.track.path;
     final ended = current && _state['ended'] == true;
     final playing = current && !ended && _state['playing'] == true;
-    final loading = !_opened || (current && !ended && _state['loading'] == true);
-    final error = _commandError ?? (current ? _state['error'] as String? : null);
+    final loading =
+        !_opened || (current && !ended && _state['loading'] == true);
+    final error =
+        _commandError ?? (current ? _state['error'] as String? : null);
     final duration = (_state['duration'] as num?)?.toDouble() ?? 0;
-    final position = (_seekPreview ?? (_state['position'] as num?)?.toDouble() ?? 0)
-        .clamp(0.0, duration > 0 ? duration : 0.0)
-        .toDouble();
-    final canSeek = current && duration > 0 && _state['seekable'] == true && error == null;
+    final position =
+        (_seekPreview ?? (_state['position'] as num?)?.toDouble() ?? 0)
+            .clamp(0.0, duration > 0 ? duration : 0.0)
+            .toDouble();
+    final canSeek =
+        current && duration > 0 && _state['seekable'] == true && error == null;
 
     final slider = Slider(
       value: position,
       max: duration > 0 ? duration : 1,
-      onChanged: canSeek ? (value) => setState(() => _seekPreview = value) : null,
+      onChanged: canSeek
+          ? (value) => setState(() => _seekPreview = value)
+          : null,
       onChangeEnd: canSeek
           ? (value) {
               setState(() => _seekPreview = null);
@@ -266,7 +301,8 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                   activeColor: queue.muted ? Colors.white38 : green,
                   inactiveColor: Colors.white24,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  semanticFormatterCallback: (value) => '${(value * 100).round()}%',
+                  semanticFormatterCallback: (value) =>
+                      '${(value * 100).round()}%',
                   onChanged: queue.setVolume,
                 ),
               ),
@@ -290,7 +326,10 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 : 'Paused',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: error == null ? green : Colors.red.shade200, fontSize: 12),
+            style: TextStyle(
+              color: error == null ? green : Colors.red.shade200,
+              fontSize: 12,
+            ),
           ),
           const SizedBox(height: 3),
           Tooltip(
@@ -299,7 +338,10 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               widget.track.displayName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -319,7 +361,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                       inactiveTrackColor: Colors.white24,
                       thumbColor: green,
                       trackHeight: 3,
-                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
                     ),
                     child: slider,
                   ),
@@ -331,7 +375,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         tooltip: queue.collapsed ? 'Expand player' : 'Collapse player',
         color: Colors.white70,
         onPressed: queue.toggleCollapsed,
-        icon: Icon(queue.collapsed ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down),
+        icon: Icon(
+          queue.collapsed ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+        ),
       );
       if (queue.collapsed) {
         return Material(
@@ -387,7 +433,10 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 : playing
                 ? 'Pause'
                 : 'Play',
-            style: IconButton.styleFrom(backgroundColor: green, foregroundColor: Colors.black),
+            style: IconButton.styleFrom(
+              backgroundColor: green,
+              foregroundColor: Colors.black,
+            ),
             onPressed: toggle,
             icon: Icon(
               error != null
@@ -412,7 +461,11 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
             },
             color: queue.repeat == MusicRepeatMode.off ? Colors.white70 : green,
             onPressed: queue.cycleRepeat,
-            icon: Icon(queue.repeat == MusicRepeatMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded),
+            icon: Icon(
+              queue.repeat == MusicRepeatMode.one
+                  ? Icons.repeat_one_rounded
+                  : Icons.repeat_rounded,
+            ),
           ),
           const SizedBox(width: 4),
           IconButton(
@@ -429,14 +482,21 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         child: DefaultTextStyle(
           style: const TextStyle(color: Colors.white70, fontSize: 13),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 24, vertical: 10),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 24,
+              vertical: 10,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
                   children: [
                     if (width >= 960) ...[
-                      const Icon(Icons.music_note_rounded, color: green, size: 28),
+                      const Icon(
+                        Icons.music_note_rounded,
+                        color: green,
+                        size: 28,
+                      ),
                       const SizedBox(width: 12),
                     ],
                     Expanded(child: title),
@@ -452,7 +512,10 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 if (compact && !narrow)
                   Row(
                     children: [
-                      if (!queue.reading) Expanded(child: timeline) else const Spacer(),
+                      if (!queue.reading)
+                        Expanded(child: timeline)
+                      else
+                        const Spacer(),
                       volume,
                     ],
                   ),
@@ -474,7 +537,11 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
             shrinkWrap: true,
             padding: const EdgeInsets.all(24),
             children: [
-              Icon(Icons.music_note_outlined, size: 72, color: Theme.of(context).colorScheme.primary),
+              Icon(
+                Icons.music_note_outlined,
+                size: 72,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               const SizedBox(height: 24),
               Text(
                 widget.track.displayName,
@@ -483,7 +550,10 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               ),
               const SizedBox(height: 24),
               if (error != null)
-                Text('Could not play this track. $error', textAlign: TextAlign.center)
+                Text(
+                  'Could not play this track. $error',
+                  textAlign: TextAlign.center,
+                )
               else if (loading)
                 const Center(child: CircularProgressIndicator())
               else ...[
@@ -491,7 +561,10 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(_time(position), semanticsLabel: 'Elapsed ${_time(position)}'),
+                    Text(
+                      _time(position),
+                      semanticsLabel: 'Elapsed ${_time(position)}',
+                    ),
                     Text(_time(duration)),
                   ],
                 ),
@@ -507,7 +580,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                   ),
                   const SizedBox(width: 12),
                   OutlinedButton.icon(
-                    onPressed: current ? () => unawaited(_command('stop')) : null,
+                    onPressed: current
+                        ? () => unawaited(_command('stop'))
+                        : null,
                     icon: const Icon(Icons.stop),
                     label: const Text('Stop'),
                   ),

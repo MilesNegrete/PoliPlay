@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/library_store.dart';
 import 'package:poliplay/media_scanner.dart';
@@ -27,64 +27,81 @@ const second = LibraryMediaFile(
   number: 2,
   indexed: true,
 );
-const third = LibraryMediaFile(path: '3.mp3', name: 'Song.mp3', kind: MediaKind.music);
+const third = LibraryMediaFile(
+  path: '3.mp3',
+  name: 'Song.mp3',
+  kind: MediaKind.music,
+);
 const songs = [second, first, third];
 
 void main() {
-  test('old library entries retain their filename and tagged tracks round trip', () {
-    const snapshot = LibrarySnapshot(folderPath: 'music', books: [], photos: [], mediaFiles: songs);
-    final restored = LibrarySnapshot.fromJson(snapshot.toJson());
-    expect(restored.mediaFiles.last.displayName, 'Song.mp3');
-    expect(restored.mediaFiles.first.matches('coAST'), isTrue);
-    expect(restored.mediaFiles.first.album, 'Water');
-    expect(restored.mediaFiles.first.number, 2);
-  });
+  test(
+    'old library entries retain their filename and tagged tracks round trip',
+    () {
+      const snapshot = LibrarySnapshot(
+        folderPath: 'music',
+        books: [],
+        photos: [],
+        mediaFiles: songs,
+      );
+      final restored = LibrarySnapshot.fromJson(snapshot.toJson());
+      expect(restored.mediaFiles.last.displayName, 'Song.mp3');
+      expect(restored.mediaFiles.first.matches('coAST'), isTrue);
+      expect(restored.mediaFiles.first.album, 'Water');
+      expect(restored.mediaFiles.first.number, 2);
+    },
+  );
 
-  test('queue, playlist, shuffle order and settings survive restart paused', () async {
-    final dir = await Directory.systemTemp.createTemp('poliplay-queue');
-    addTearDown(() => dir.delete(recursive: true));
-    final file = File('${dir.path}/music.json');
-    final queue = MusicQueue()..setLibrary(songs);
-    await queue.restore(file);
-    queue
-      ..select(first)
-      ..toggleShuffle()
-      ..cycleRepeat()
-      ..setVolume(.4)
-      ..toggleMute()
-      ..addToPlaylist('Mix', first)
-      ..addToPlaylist('Mix', second)
-      ..addToPlaylist('Mix', first)
-      ..playNext(third)
-      ..next()
-      ..toggleCollapsed();
-    await queue.saved;
-    final restored = MusicQueue()..setLibrary(songs);
-    await restored.restore(file);
-    expect(restored.order, queue.order);
-    expect(restored.current, third);
-    expect(restored.restorePaused, isTrue);
-    expect(restored.playlist('Mix'), [first, second]);
-    expect(restored.volume, .4);
-    expect(restored.muted && restored.collapsed && restored.shuffle, isTrue);
-    expect(restored.repeat, MusicRepeatMode.all);
-    restored
-      ..previous()
-      ..removeFromQueue(third)
-      ..removeFromPlaylist('Mix', first);
-    expect(restored.current, first);
-    expect(restored.order, [first, second]);
-    expect(restored.playlist('Mix'), [second]);
-    await restored.saved;
-    final rescanned = MusicQueue()..setLibrary([first]);
-    await rescanned.restore(file);
-    expect(rescanned.order, [first]);
-    expect(rescanned.playlist('Mix'), isEmpty);
-    rescanned.setLibrary(songs);
-    expect(rescanned.playlist('Mix'), [second]);
-  });
+  test(
+    'queue, playlist, shuffle order and settings survive restart paused',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('poliplay-queue');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/music.json');
+      final queue = MusicQueue()..setLibrary(songs);
+      await queue.restore(file);
+      queue
+        ..select(first)
+        ..toggleShuffle()
+        ..cycleRepeat()
+        ..setVolume(.4)
+        ..toggleMute()
+        ..addToPlaylist('Mix', first)
+        ..addToPlaylist('Mix', second)
+        ..addToPlaylist('Mix', first)
+        ..playNext(third)
+        ..next()
+        ..toggleCollapsed();
+      await queue.saved;
+      final restored = MusicQueue()..setLibrary(songs);
+      await restored.restore(file);
+      expect(restored.order, queue.order);
+      expect(restored.current, third);
+      expect(restored.restorePaused, isTrue);
+      expect(restored.playlist('Mix'), [first, second]);
+      expect(restored.volume, .4);
+      expect(restored.muted && restored.collapsed && restored.shuffle, isTrue);
+      expect(restored.repeat, MusicRepeatMode.all);
+      restored
+        ..previous()
+        ..removeFromQueue(third)
+        ..removeFromPlaylist('Mix', first);
+      expect(restored.current, first);
+      expect(restored.order, [first, second]);
+      expect(restored.playlist('Mix'), [second]);
+      await restored.saved;
+      final rescanned = MusicQueue()..setLibrary([first]);
+      await rescanned.restore(file);
+      expect(rescanned.order, [first]);
+      expect(rescanned.playlist('Mix'), isEmpty);
+      rescanned.setLibrary(songs);
+      expect(rescanned.playlist('Mix'), [second]);
+    },
+  );
 
-  testWidgets('browse an album in track order, search and save a playlist', (tester) async {
+  testWidgets('browse an album in track order, search and save a playlist', (
+    tester,
+  ) async {
     final queue = MusicQueue()..setLibrary(songs);
     await tester.pumpWidget(
       MaterialApp(

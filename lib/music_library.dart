@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'media_scanner.dart';
 import 'music_queue.dart';
@@ -6,7 +6,12 @@ import 'music_queue.dart';
 enum _View { songs, albums, artists, playlists, queue }
 
 class MusicLibrary extends StatefulWidget {
-  const MusicLibrary({super.key, required this.files, required this.queue, required this.onPlay});
+  const MusicLibrary({
+    super.key,
+    required this.files,
+    required this.queue,
+    required this.onPlay,
+  });
 
   final List<LibraryMediaFile> files;
   final MusicQueue queue;
@@ -56,7 +61,9 @@ class _MusicLibraryState extends State<MusicLibrary> {
                   ),
                 TextField(
                   autofocus: queue.playlists.isEmpty,
-                  decoration: const InputDecoration(labelText: 'New playlist name'),
+                  decoration: const InputDecoration(
+                    labelText: 'New playlist name',
+                  ),
                   onChanged: (value) => name = value.trim(),
                   onSubmitted: (_) {
                     if (name.isNotEmpty) Navigator.pop(context, name);
@@ -67,7 +74,10 @@ class _MusicLibraryState extends State<MusicLibrary> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () {
               if (name.isNotEmpty) Navigator.pop(context, name);
@@ -79,7 +89,8 @@ class _MusicLibraryState extends State<MusicLibrary> {
     );
     if (selected == null || !mounted) return;
     queue.addToPlaylist(selected, song);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved to $selected')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Saved to $selected')));
   }
 
   Future<void> _delete(String name) async {
@@ -89,8 +100,14 @@ class _MusicLibraryState extends State<MusicLibrary> {
         title: Text('Delete “$name”?'),
         content: const Text('The songs will stay in your library.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -121,7 +138,8 @@ class _MusicLibraryState extends State<MusicLibrary> {
           groups.keys
               .where(
                 (name) =>
-                    name.toLowerCase().contains(query) || groups[name]!.any((song) => song.matches(query)),
+                    name.toLowerCase().contains(query) ||
+                    groups[name]!.any((song) => song.matches(query)),
               )
               .toList()
             ..sort();
@@ -132,12 +150,19 @@ class _MusicLibraryState extends State<MusicLibrary> {
           : widget.files;
       final songs = source.where((song) => song.matches(query)).toList();
       if (_view == _View.albums) {
-        songs.sort((a, b) => a.number == b.number ? a.name.compareTo(b.name) : a.number.compareTo(b.number));
+        songs.sort(
+          (a, b) => a.number == b.number
+              ? a.name.compareTo(b.name)
+              : a.number.compareTo(b.number),
+        );
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Music', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+          const Text(
+            'Music',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _search,
@@ -191,7 +216,13 @@ class _MusicLibraryState extends State<MusicLibrary> {
                   icon: const Icon(Icons.arrow_back),
                 ),
                 Expanded(
-                  child: Text(_group!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+                  child: Text(
+                    _group!,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17,
+                    ),
+                  ),
                 ),
                 if (_view == _View.playlists)
                   IconButton(
@@ -221,7 +252,8 @@ class _MusicLibraryState extends State<MusicLibrary> {
                 onTap: () => _show(_view, name),
               ),
           ] else ...[
-            if (songs.isEmpty) Text(query.isNotEmpty ? 'No matches.' : 'No tracks available.'),
+            if (songs.isEmpty)
+              Text(query.isNotEmpty ? 'No matches.' : 'No tracks available.'),
             for (final song in songs)
               Card(
                 color: Colors.white,
@@ -229,10 +261,16 @@ class _MusicLibraryState extends State<MusicLibrary> {
                 margin: const EdgeInsets.only(bottom: 6),
                 child: ListTile(
                   leading: Icon(
-                    queue.current?.path == song.path ? Icons.equalizer : Icons.music_note_outlined,
+                    queue.current?.path == song.path
+                        ? Icons.equalizer
+                        : Icons.music_note_outlined,
                     color: const Color(0xFF617E3E),
                   ),
-                  title: Text(song.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  title: Text(
+                    song.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   subtitle: Tooltip(
                     message: song.path,
                     child: Text(
@@ -266,12 +304,25 @@ class _MusicLibraryState extends State<MusicLibrary> {
                     },
                     itemBuilder: (_) => [
                       if (queue.current?.path != song.path)
-                        const PopupMenuItem(value: 'next', child: Text('Play next')),
-                      const PopupMenuItem(value: 'add', child: Text('Add to playlist')),
+                        const PopupMenuItem(
+                          value: 'next',
+                          child: Text('Play next'),
+                        ),
+                      const PopupMenuItem(
+                        value: 'add',
+                        child: Text('Add to playlist'),
+                      ),
                       if (_view == _View.playlists)
-                        const PopupMenuItem(value: 'remove', child: Text('Remove from playlist')),
-                      if (_view == _View.queue && queue.current?.path != song.path)
-                        const PopupMenuItem(value: 'dequeue', child: Text('Remove from queue')),
+                        const PopupMenuItem(
+                          value: 'remove',
+                          child: Text('Remove from playlist'),
+                        ),
+                      if (_view == _View.queue &&
+                          queue.current?.path != song.path)
+                        const PopupMenuItem(
+                          value: 'dequeue',
+                          child: Text('Remove from queue'),
+                        ),
                     ],
                   ),
                 ),

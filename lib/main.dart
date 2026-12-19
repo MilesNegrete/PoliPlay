@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'android_library.dart';
 import 'epub_scanner.dart';
@@ -33,7 +33,10 @@ class PoliPlayApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: _paper,
-        colorScheme: ColorScheme.fromSeed(seedColor: _green, brightness: Brightness.light),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _green,
+          brightness: Brightness.light,
+        ),
         fontFamily: 'Arial',
       ),
       home: Platform.isWindows
@@ -44,7 +47,12 @@ class PoliPlayApp extends StatelessWidget {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.queue, this.libraryStore, this.readerStateStore});
+  const HomePage({
+    super.key,
+    this.queue,
+    this.libraryStore,
+    this.readerStateStore,
+  });
 
   final LibraryStore? libraryStore;
   final ReaderStateStore? readerStateStore;
@@ -90,8 +98,14 @@ class _HomePageState extends State<HomePage> {
   void _trackChanged() {
     final track = widget.queue?.current;
     // Background playback should not replace a book or photo on Home.
-    if (track != null && _lastSelected?.kind == 'music' && _lastSelected?.path != track.path) {
-      unawaited(_rememberSelection(_ContinueItem(kind: 'music', path: track.path, title: track.name)));
+    if (track != null &&
+        _lastSelected?.kind == 'music' &&
+        _lastSelected?.path != track.path) {
+      unawaited(
+        _rememberSelection(
+          _ContinueItem(kind: 'music', path: track.path, title: track.name),
+        ),
+      );
     }
   }
 
@@ -103,7 +117,8 @@ class _HomePageState extends State<HomePage> {
       body: SafeArea(
         child: Row(
           children: [
-            if (!compact) _SideNavigation(selected: _section, onSelect: _selectNav),
+            if (!compact)
+              _SideNavigation(selected: _section, onSelect: _selectNav),
             Expanded(
               child: Column(
                 children: [
@@ -115,7 +130,12 @@ class _HomePageState extends State<HomePage> {
                   Expanded(
                     child: SingleChildScrollView(
                       key: PageStorageKey(_section),
-                      padding: EdgeInsets.fromLTRB(compact ? 20 : 38, 22, compact ? 20 : 38, 38),
+                      padding: EdgeInsets.fromLTRB(
+                        compact ? 20 : 38,
+                        22,
+                        compact ? 20 : 38,
+                        38,
+                      ),
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 1440),
@@ -133,11 +153,15 @@ class _HomePageState extends State<HomePage> {
       bottomNavigationBar: compact
           ? NavigationBar(
               selectedIndex: _section.index,
-              onDestinationSelected: (index) => _selectNav(_Section.values[index]),
+              onDestinationSelected: (index) =>
+                  _selectNav(_Section.values[index]),
               backgroundColor: _paper,
               destinations: [
                 for (final section in _Section.values)
-                  NavigationDestination(icon: Icon(section.icon), label: section.label),
+                  NavigationDestination(
+                    icon: Icon(section.icon),
+                    label: section.label,
+                  ),
               ],
             )
           : null,
@@ -167,11 +191,18 @@ class _HomePageState extends State<HomePage> {
       return _PhotoGrid(photos: _photos, onOpen: _openPhoto);
     }
     if (_section == _Section.music) {
-      final songs = _mediaFiles.where((file) => file.kind == MediaKind.music).toList();
+      final songs = _mediaFiles
+          .where((file) => file.kind == MediaKind.music)
+          .toList();
       if (songs.isNotEmpty) {
         final queue = widget.queue;
         if (queue == null) {
-          return _MediaFileList(title: 'Music', files: songs, kind: MediaKind.music, onOpen: _openMediaFile);
+          return _MediaFileList(
+            title: 'Music',
+            files: songs,
+            kind: MediaKind.music,
+            onOpen: _openMediaFile,
+          );
         }
         return MusicLibrary(
           files: songs,
@@ -195,7 +226,8 @@ class _HomePageState extends State<HomePage> {
       final readerState = await _readerStateStore.load();
       if (!mounted) return;
       _wordsByDay = readerState.wordsByDay;
-      _statsPeriod = const {'week', 'month', 'year'}.contains(readerState.statsPeriod)
+      _statsPeriod =
+          const {'week', 'month', 'year'}.contains(readerState.statsPeriod)
           ? readerState.statsPeriod
           : 'week';
       final selected = readerState.lastSelected;
@@ -219,7 +251,9 @@ class _HomePageState extends State<HomePage> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not restore the saved library: $error')),
+          SnackBar(
+            content: Text('Could not restore the saved library: $error'),
+          ),
         );
       }
     } finally {
@@ -228,14 +262,23 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _indexMusic(LibrarySnapshot snapshot) async {
-    if (!snapshot.mediaFiles.any((file) => file.kind == MediaKind.music && !file.indexed)) return;
+    if (!snapshot.mediaFiles.any(
+      (file) => file.kind == MediaKind.music && !file.indexed,
+    )) {
+      return;
+    }
     final tagged = <LibraryMediaFile>[];
     for (final file in snapshot.mediaFiles) {
       if (!mounted || _mediaFiles != snapshot.mediaFiles || _isScanning) return;
       tagged.add(await file.readTags());
     }
     if (!mounted || _mediaFiles != snapshot.mediaFiles || _isScanning) return;
-    final updated = LibrarySnapshot(folderPath: snapshot.folderPath, books: _books, photos: _photos, mediaFiles: tagged);
+    final updated = LibrarySnapshot(
+      folderPath: snapshot.folderPath,
+      books: _books,
+      photos: _photos,
+      mediaFiles: tagged,
+    );
     setState(() => _showLibrary(updated));
     try {
       await _libraryStore.save(updated);
@@ -263,7 +306,9 @@ class _HomePageState extends State<HomePage> {
     for (final entry in _wordsByDay.entries) {
       final day = DateTime.tryParse(entry.key);
       final value = entry.value;
-      if (day != null && !day.isBefore(start) && value is num) total += value.toInt();
+      if (day != null && !day.isBefore(start) && value is num) {
+        total += value.toInt();
+      }
     }
     return total;
   }
@@ -303,45 +348,66 @@ class _HomePageState extends State<HomePage> {
     var selectedBook = book;
     if (book.wordCount == 0) {
       try {
-        selectedBook = await _epubScanner.readBook(localPath, source: book.path, title: book.title);
+        selectedBook = await _epubScanner.readBook(
+          localPath,
+          source: book.path,
+          title: book.title,
+        );
         if (mounted) {
           setState(() {
-            _books = [for (final current in _books) current.path == book.path ? selectedBook : current];
+            _books = [
+              for (final current in _books)
+                current.path == book.path ? selectedBook : current,
+            ];
           });
           if (Platform.isAndroid && !_isScanning) {
             _androidIndex = _androidIndex.replacingBook(selectedBook);
-            unawaited(_libraryStore.saveAndroid(_androidIndex).catchError((_) {}));
+            unawaited(
+              _libraryStore.saveAndroid(_androidIndex).catchError((_) {}),
+            );
           } else if (!Platform.isAndroid && _scannedFolderPath != null) {
-            unawaited(_libraryStore.save(LibrarySnapshot(
-              folderPath: _scannedFolderPath,
-              books: _books,
-              photos: _photos,
-              mediaFiles: _mediaFiles,
-            )).catchError((_) {}));
+            unawaited(
+              _libraryStore
+                  .save(
+                    LibrarySnapshot(
+                      folderPath: _scannedFolderPath,
+                      books: _books,
+                      photos: _photos,
+                      mediaFiles: _mediaFiles,
+                    ),
+                  )
+                  .catchError((_) {}),
+            );
           }
         }
       } catch (_) {
         selectedBook = book;
       }
     }
-    await _rememberSelection(_ContinueItem(
-      kind: 'book',
-      path: selectedBook.path,
-      title: selectedBook.title,
-      author: selectedBook.author,
-      wordCount: selectedBook.wordCount,
-    ));
+    await _rememberSelection(
+      _ContinueItem(
+        kind: 'book',
+        path: selectedBook.path,
+        title: selectedBook.title,
+        author: selectedBook.author,
+        wordCount: selectedBook.wordCount,
+      ),
+    );
     if (!mounted) return;
     widget.queue?.setReading(true);
     try {
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EpubReaderPage(
-          path: localPath,
-          title: selectedBook.title,
-          author: selectedBook.author,
-          wordCount: selectedBook.wordCount,
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext _) {
+            return EpubReaderPage(
+              path: localPath,
+              title: selectedBook.title,
+              author: selectedBook.author,
+              wordCount: selectedBook.wordCount,
+            );
+          },
         ),
-      ));
+      );
     } finally {
       if (mounted) widget.queue?.setReading(false);
     }
@@ -349,34 +415,50 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openPhoto(LibraryPhoto photo) async {
-    await _rememberSelection(_ContinueItem(kind: 'photo', path: photo.path, title: photo.name));
+    await _rememberSelection(
+      _ContinueItem(kind: 'photo', path: photo.path, title: photo.name),
+    );
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PhotoViewer(photo: photo)));
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => PhotoViewer(photo: photo)));
   }
 
-  Future<void> _openMediaFile(LibraryMediaFile file, {List<LibraryMediaFile>? from}) async {
+  Future<void> _openMediaFile(
+    LibraryMediaFile file, {
+    List<LibraryMediaFile>? from,
+  }) async {
     final playInBanner = Platform.isWindows && file.kind == MediaKind.music;
-    final saved = _rememberSelection(_ContinueItem(
-      kind: file.kind.name,
-      path: file.path,
-      title: file.name,
-    ));
+    final saved = _rememberSelection(
+      _ContinueItem(kind: file.kind.name, path: file.path, title: file.name),
+    );
     if (playInBanner) widget.queue!.select(file, from: from);
     await saved;
     if (!mounted || playInBanner) return;
     if (Platform.isAndroid && file.kind == MediaKind.music) {
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => MusicPlayerPage(track: file),
-      ));
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => MusicPlayerPage(track: file)),
+      );
       return;
     }
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: Icon(file.kind == MediaKind.video ? Icons.movie_outlined : Icons.music_note_outlined),
+        icon: Icon(
+          file.kind == MediaKind.video
+              ? Icons.movie_outlined
+              : Icons.music_note_outlined,
+        ),
         title: Text(file.name),
-        content: SelectableText('${file.path}\n\nPlayback is not available yet.'),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+        content: SelectableText(
+          '${file.path}\n\nPlayback is not available yet.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }
@@ -388,20 +470,29 @@ class _HomePageState extends State<HomePage> {
       case 'book':
         final matches = _books.where((item) => item.path == selected.path);
         final book = matches.isEmpty
-            ? EpubBook(path: selected.path, title: selected.title, author: selected.author, wordCount: selected.wordCount)
+            ? EpubBook(
+                path: selected.path,
+                title: selected.title,
+                author: selected.author,
+                wordCount: selected.wordCount,
+              )
             : matches.first;
         await _openBook(book);
         break;
       case 'photo':
-        await _openPhoto(LibraryPhoto(path: selected.path, name: selected.title));
+        await _openPhoto(
+          LibraryPhoto(path: selected.path, name: selected.title),
+        );
         break;
       case 'video':
       case 'music':
-        await _openMediaFile(LibraryMediaFile(
-          path: selected.path,
-          name: selected.title,
-          kind: selected.kind == 'video' ? MediaKind.video : MediaKind.music,
-        ));
+        await _openMediaFile(
+          LibraryMediaFile(
+            path: selected.path,
+            name: selected.title,
+            kind: selected.kind == 'video' ? MediaKind.video : MediaKind.music,
+          ),
+        );
         break;
       default:
         break;
@@ -464,7 +555,9 @@ class _HomePageState extends State<HomePage> {
       } catch (error) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Library scanned, but could not save it: $error')),
+          SnackBar(
+            content: Text('Library scanned, but could not save it: $error'),
+          ),
         );
       }
     } catch (error) {
@@ -485,8 +578,17 @@ class _HomePageState extends State<HomePage> {
         final title = EpubScanner.titleFromName(file.name);
         String? temporaryPath;
         try {
-          temporaryPath = await AndroidLibrary.localFile(file.uri, temporary: true);
-          books.add(await _epubScanner.readBook(temporaryPath, source: file.uri, title: title));
+          temporaryPath = await AndroidLibrary.localFile(
+            file.uri,
+            temporary: true,
+          );
+          books.add(
+            await _epubScanner.readBook(
+              temporaryPath,
+              source: file.uri,
+              title: title,
+            ),
+          );
         } catch (_) {
           books.add(EpubBook(path: file.uri, title: title));
         } finally {
@@ -502,10 +604,19 @@ class _HomePageState extends State<HomePage> {
         photos.add(LibraryPhoto(path: file.uri, name: file.name));
       } else {
         final kind = MediaScanner.kindFor(file.name);
-        if (kind != null) media.add(LibraryMediaFile(path: file.uri, name: file.name, kind: kind));
+        if (kind != null) {
+          media.add(
+            LibraryMediaFile(path: file.uri, name: file.name, kind: kind),
+          );
+        }
       }
     }
-    return LibrarySnapshot(folderPath: folderUri, books: books, photos: photos, mediaFiles: media);
+    return LibrarySnapshot(
+      folderPath: folderUri,
+      books: books,
+      photos: photos,
+      mediaFiles: media,
+    );
   }
 }
 
@@ -536,20 +647,20 @@ class _ContinueItem {
   final int wordCount;
 
   factory _ContinueItem.fromJson(Map<String, dynamic> json) => _ContinueItem(
-        kind: json['kind'] as String,
-        path: json['path'] as String,
-        title: json['title'] as String,
-        author: json['author'] as String?,
-        wordCount: (json['wordCount'] as num?)?.toInt() ?? 0,
-      );
+    kind: json['kind'] as String,
+    path: json['path'] as String,
+    title: json['title'] as String,
+    author: json['author'] as String?,
+    wordCount: (json['wordCount'] as num?)?.toInt() ?? 0,
+  );
 
   Map<String, Object?> toJson() => {
-        'kind': kind,
-        'path': path,
-        'title': title,
-        'author': author,
-        'wordCount': wordCount,
-      };
+    'kind': kind,
+    'path': path,
+    'title': title,
+    'author': author,
+    'wordCount': wordCount,
+  };
 }
 
 class _HomeDashboard extends StatelessWidget {
@@ -575,78 +686,112 @@ class _HomeDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        _greeting(),
+        style: const TextStyle(
+          color: _muted,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      const SizedBox(height: 7),
+      const Text(
+        'Your home',
+        style: TextStyle(
+          fontSize: 29,
+          height: 1.1,
+          letterSpacing: -1.2,
+          fontWeight: FontWeight.w800,
+          color: _ink,
+        ),
+      ),
+      const SizedBox(height: 28),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 10,
         children: [
-          Text(_greeting(), style: const TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 7),
-          const Text('Your home', style: TextStyle(fontSize: 29, height: 1.1, letterSpacing: -1.2, fontWeight: FontWeight.w800, color: _ink)),
-          const SizedBox(height: 28),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            runSpacing: 10,
-            children: [
-              const Text('Your activity', style: TextStyle(color: _ink, fontSize: 19, fontWeight: FontWeight.w700)),
-              SegmentedButton<String>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: 'week', label: Text('Week')),
-                  ButtonSegment(value: 'month', label: Text('Month')),
-                  ButtonSegment(value: 'year', label: Text('Year')),
-                ],
-                selected: {period},
-                onSelectionChanged: (selection) => onPeriodChanged(selection.first),
-              ),
-            ],
+          const Text(
+            'Your activity',
+            style: TextStyle(
+              color: _ink,
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-          const SizedBox(height: 14),
-          LayoutBuilder(builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 660 ? 3 : 1;
-            final cardWidth = (constraints.maxWidth - (columns - 1) * 12) / columns;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                SizedBox(
-                  width: cardWidth,
-                  child: _StatCard(
-                    icon: Icons.menu_book_outlined,
-                    title: 'Words read · ${period == 'week' ? 'this week' : 'this $period'}',
-                    value: isLoading ? '…' : _formatCount(wordsRead),
-                    caption: 'Estimated from reading progress',
-                  ),
-                ),
-                SizedBox(
-                  width: cardWidth,
-                  child: const _StatCard(
-                    icon: Icons.headphones_outlined,
-                    title: 'Music listened',
-                    value: '—',
-                    caption: 'Listening time tracking is planned',
-                  ),
-                ),
-                SizedBox(
-                  width: cardWidth,
-                  child: _StatCard(
-                    icon: Icons.photo_library_outlined,
-                    title: 'Pictures',
-                    value: isLoading ? '…' : _formatCount(photoCount),
-                    caption: 'Across your scanned folders',
-                  ),
-                ),
-              ],
-            );
-          }),
-          const SizedBox(height: 32),
-          const Text('Continue', style: TextStyle(color: _ink, fontSize: 19, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 14),
-          _ContinueCard(
-            item: lastSelected,
-            onContinue: onContinue,
-            onScanFolder: onScanFolder,
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: 'week', label: Text('Week')),
+              ButtonSegment(value: 'month', label: Text('Month')),
+              ButtonSegment(value: 'year', label: Text('Year')),
+            ],
+            selected: {period},
+            onSelectionChanged: (selection) => onPeriodChanged(selection.first),
           ),
         ],
-      );
+      ),
+      const SizedBox(height: 14),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 660 ? 3 : 1;
+          final cardWidth =
+              (constraints.maxWidth - (columns - 1) * 12) / columns;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              SizedBox(
+                width: cardWidth,
+                child: _StatCard(
+                  icon: Icons.menu_book_outlined,
+                  title:
+                      'Words read · ${period == 'week' ? 'this week' : 'this $period'}',
+                  value: isLoading ? '…' : _formatCount(wordsRead),
+                  caption: 'Estimated from reading progress',
+                ),
+              ),
+              SizedBox(
+                width: cardWidth,
+                child: const _StatCard(
+                  icon: Icons.headphones_outlined,
+                  title: 'Music listened',
+                  value: '—',
+                  caption: 'Listening time tracking is planned',
+                ),
+              ),
+              SizedBox(
+                width: cardWidth,
+                child: _StatCard(
+                  icon: Icons.photo_library_outlined,
+                  title: 'Pictures',
+                  value: isLoading ? '…' : _formatCount(photoCount),
+                  caption: 'Across your scanned folders',
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+      const SizedBox(height: 32),
+      const Text(
+        'Continue',
+        style: TextStyle(
+          color: _ink,
+          fontSize: 19,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 14),
+      _ContinueCard(
+        item: lastSelected,
+        onContinue: onContinue,
+        onScanFolder: onScanFolder,
+      ),
+    ],
+  );
 }
 
 String _formatCount(int value) {
@@ -660,7 +805,12 @@ String _formatCount(int value) {
 }
 
 class _StatCard extends StatelessWidget {
-  const _StatCard({required this.icon, required this.title, required this.value, required this.caption});
+  const _StatCard({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.caption,
+  });
 
   final IconData icon;
   final String title;
@@ -669,21 +819,62 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minHeight: 145),
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFECEDE8))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [Icon(icon, size: 18, color: const Color(0xFF617E3E)), const SizedBox(width: 8), Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w600)))]),
-          const SizedBox(height: 15),
-          Text(value, style: const TextStyle(color: _ink, fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: -0.7)),
-          const SizedBox(height: 5),
-          Text(caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 11, height: 1.35)),
-        ]),
-      );
+    constraints: const BoxConstraints(minHeight: 145),
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFECEDE8)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 18, color: const Color(0xFF617E3E)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 15),
+        Text(
+          value,
+          style: const TextStyle(
+            color: _ink,
+            fontSize: 27,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.7,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          caption,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: _muted, fontSize: 11, height: 1.35),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ContinueCard extends StatelessWidget {
-  const _ContinueCard({required this.item, required this.onContinue, required this.onScanFolder});
+  const _ContinueCard({
+    required this.item,
+    required this.onContinue,
+    required this.onScanFolder,
+  });
 
   final _ContinueItem? item;
   final VoidCallback onContinue;
@@ -702,23 +893,65 @@ class _ContinueCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFECEDE8))),
-      child: Row(children: [
-        Container(width: 54, height: 54, decoration: BoxDecoration(color: const Color(0xFFEFF8E2), borderRadius: BorderRadius.circular(15)), child: Icon(icon, color: const Color(0xFF617E3E), size: 27)),
-        const SizedBox(width: 15),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(media?.title ?? 'Choose something to enjoy', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _ink, fontSize: 15, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 5),
-          Text(media == null ? 'Your last selected media will appear here.' : 'Last selected · ${media.kind}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 12)),
-        ])),
-        const SizedBox(width: 14),
-        FilledButton.icon(
-          onPressed: media == null ? onScanFolder : onContinue,
-          icon: Icon(media == null ? Icons.folder_open_outlined : Icons.play_arrow_rounded),
-          label: Text(media == null ? 'Scan folder' : 'Continue'),
-          style: FilledButton.styleFrom(backgroundColor: _ink, foregroundColor: Colors.white),
-        ),
-      ]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFECEDE8)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF8E2),
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Icon(icon, color: const Color(0xFF617E3E), size: 27),
+          ),
+          const SizedBox(width: 15),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  media?.title ?? 'Choose something to enjoy',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  media == null
+                      ? 'Your last selected media will appear here.'
+                      : 'Last selected · ${media.kind}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          FilledButton.icon(
+            onPressed: media == null ? onScanFolder : onContinue,
+            icon: Icon(
+              media == null
+                  ? Icons.folder_open_outlined
+                  : Icons.play_arrow_rounded,
+            ),
+            label: Text(media == null ? 'Scan folder' : 'Continue'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _ink,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -730,93 +963,158 @@ class _SideNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: 228,
-        padding: const EdgeInsets.fromLTRB(18, 25, 14, 20),
-        decoration: const BoxDecoration(color: Colors.white, border: Border(right: BorderSide(color: Color(0xFFECEDE8)))),
-        child: ListView(primary: false, children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 10, bottom: 42),
-            child: Row(children: [
+    width: 228,
+    padding: const EdgeInsets.fromLTRB(18, 25, 14, 20),
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      border: Border(right: BorderSide(color: Color(0xFFECEDE8))),
+    ),
+    child: ListView(
+      primary: false,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(left: 10, bottom: 42),
+          child: Row(
+            children: [
               _BrandMark(size: 35),
               SizedBox(width: 10),
-              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('PoliPlay',
-                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.8)))),
-            ]),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'PoliPlay',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const Padding(padding: EdgeInsets.only(left: 12, bottom: 12), child: Text('YOUR SPACE', style: TextStyle(color: _muted, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1.3))),
-          for (final section in _Section.values)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 5),
-              child: _NavButton(item: section, selected: selected == section, onTap: () => onSelect(section)),
+        ),
+        const Padding(
+          padding: EdgeInsets.only(left: 12, bottom: 12),
+          child: Text(
+            'YOUR SPACE',
+            style: TextStyle(
+              color: _muted,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.3,
             ),
-        ]),
-      );
+          ),
+        ),
+        for (final section in _Section.values)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: _NavButton(
+              item: section,
+              selected: selected == section,
+              onTap: () => onSelect(section),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class _NavButton extends StatelessWidget {
-  const _NavButton({required this.item, required this.selected, required this.onTap});
+  const _NavButton({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
   final _Section item;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Material(
-        color: selected ? const Color(0xFFEFF8E2) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(children: [
-              Icon(item.icon, size: 19, color: selected ? const Color(0xFF456326) : _muted),
-              const SizedBox(width: 12),
-              Text(item.label, style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? _ink : const Color(0xFF606660))),
-            ]),
-          ),
+    color: selected ? const Color(0xFFEFF8E2) : Colors.transparent,
+    borderRadius: BorderRadius.circular(12),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        child: Row(
+          children: [
+            Icon(
+              item.icon,
+              size: 19,
+              color: selected ? const Color(0xFF456326) : _muted,
+            ),
+            const SizedBox(width: 12),
+            Text(
+              item.label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? _ink : const Color(0xFF606660),
+              ),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.compact, required this.title, required this.onScanFolder});
+  const _TopBar({
+    required this.compact,
+    required this.title,
+    required this.onScanFolder,
+  });
   final bool compact;
   final String title;
   final VoidCallback onScanFolder;
 
   @override
   Widget build(BuildContext context) => Container(
-        height: 76,
-        padding: EdgeInsets.symmetric(horizontal: compact ? 18 : 38),
-        decoration: const BoxDecoration(color: _paper, border: Border(bottom: BorderSide(color: Color(0xFFE9EAE5)))),
-        child: Row(children: [
-          if (compact) ...[
-            const _BrandMark(size: 31),
-            const SizedBox(width: 9),
-            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const Spacer(),
-          ] else ...[
-            Text(title, style: const TextStyle(color: _muted, fontSize: 13)),
-            const Spacer(),
-          ],
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            onSelected: (value) {
-              if (value == 'scan') onScanFolder();
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'scan',
-                child: Row(children: [
+    height: 76,
+    padding: EdgeInsets.symmetric(horizontal: compact ? 18 : 38),
+    decoration: const BoxDecoration(
+      color: _paper,
+      border: Border(bottom: BorderSide(color: Color(0xFFE9EAE5))),
+    ),
+    child: Row(
+      children: [
+        if (compact) ...[
+          const _BrandMark(size: 31),
+          const SizedBox(width: 9),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          const Spacer(),
+        ] else ...[
+          Text(title, style: const TextStyle(color: _muted, fontSize: 13)),
+          const Spacer(),
+        ],
+        PopupMenuButton<String>(
+          tooltip: 'More options',
+          onSelected: (value) {
+            if (value == 'scan') onScanFolder();
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: 'scan',
+              child: Row(
+                children: [
                   Icon(Icons.folder_open_outlined),
                   SizedBox(width: 12),
                   Text('Scan folder for all media'),
-                ]),
+                ],
               ),
-            ],
-          ),
-        ]),
-      );
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 String _greeting() {
@@ -833,31 +1131,40 @@ class _EmptyLibrary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 64),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFECEDE8)),
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 64),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: const Color(0xFFECEDE8)),
+    ),
+    child: Column(
+      children: [
+        Icon(section.icon, size: 36, color: _muted),
+        const SizedBox(height: 16),
+        Text(
+          'No ${section.label.toLowerCase()} found',
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: _ink,
+          ),
         ),
-        child: Column(
-          children: [
-            Icon(section.icon, size: 36, color: _muted),
-            const SizedBox(height: 16),
-            Text('No ${section.label.toLowerCase()} found',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: _ink)),
-            const SizedBox(height: 8),
-            const Text('Scan a folder to find media in it and its subfolders.',
-              textAlign: TextAlign.center, style: TextStyle(color: _muted, fontSize: 13)),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onScanFolder,
-              icon: const Icon(Icons.folder_open_outlined),
-              label: const Text('Scan folder'),
-            ),
-          ],
+        const SizedBox(height: 8),
+        const Text(
+          'Scan a folder to find media in it and its subfolders.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: _muted, fontSize: 13),
         ),
-      );
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: onScanFolder,
+          icon: const Icon(Icons.folder_open_outlined),
+          label: const Text('Scan folder'),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ScanningLibrary extends StatelessWidget {
@@ -865,13 +1172,18 @@ class _ScanningLibrary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 64),
-        child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    padding: EdgeInsets.symmetric(vertical: 64),
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           CircularProgressIndicator(),
           SizedBox(height: 16),
           Text('Scanning for media…', style: TextStyle(color: _muted)),
-        ])),
-      );
+        ],
+      ),
+    ),
+  );
 }
 
 class _BookList extends StatelessWidget {
@@ -881,44 +1193,90 @@ class _BookList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('${books.length} ${books.length == 1 ? 'book' : 'books'} found', style: const TextStyle(color: _muted, fontSize: 13)),
-          const SizedBox(height: 14),
-          for (final book in books)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        '${books.length} ${books.length == 1 ? 'book' : 'books'} found',
+        style: const TextStyle(color: _muted, fontSize: 13),
+      ),
+      const SizedBox(height: 14),
+      for (final book in books)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => onOpen(book),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => onOpen(book),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFECEDE8))),
-                    child: Row(children: [
-                      const Icon(Icons.menu_book_outlined, color: Color(0xFF617E3E), size: 26),
-                      const SizedBox(width: 14),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _ink, fontSize: 14, fontWeight: FontWeight.w700)),
-                        if (book.author != null) ...[
+                  border: Border.all(color: const Color(0xFFECEDE8)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.menu_book_outlined,
+                      color: Color(0xFF617E3E),
+                      size: 26,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            book.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (book.author != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              book.author!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: _muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 4),
-                          Text(book.author!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 12)),
+                          if (!AndroidLibrary.isContentUri(book.path))
+                            Text(
+                              book.path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: _muted,
+                                fontSize: 10,
+                              ),
+                            ),
                         ],
-                        const SizedBox(height: 4),
-                        if (!AndroidLibrary.isContentUri(book.path))
-                          Text(book.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 10)),
-                      ])),
-                      const SizedBox(width: 12),
-                      const Icon(Icons.menu_book_rounded, color: _muted, size: 19),
-                    ]),
-                  ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Icon(
+                      Icons.menu_book_rounded,
+                      color: _muted,
+                      size: 19,
+                    ),
+                  ],
                 ),
               ),
             ),
-        ],
-      );
+          ),
+        ),
+    ],
+  );
 }
 
 class _PhotoGrid extends StatelessWidget {
@@ -928,31 +1286,39 @@ class _PhotoGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('${photos.length} ${photos.length == 1 ? 'picture' : 'pictures'}', style: const TextStyle(color: _muted, fontSize: 13)),
-          const SizedBox(height: 14),
-          LayoutBuilder(builder: (context, constraints) {
-            final columns = (constraints.maxWidth / 190).floor().clamp(2, 6).toInt();
-            return GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: photos.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1,
-              ),
-              itemBuilder: (context, index) {
-                final photo = photos[index];
-                return Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => onOpen(photo),
-                    child: Column(children: [
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        '${photos.length} ${photos.length == 1 ? 'picture' : 'pictures'}',
+        style: const TextStyle(color: _muted, fontSize: 13),
+      ),
+      const SizedBox(height: 14),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = (constraints.maxWidth / 190)
+              .floor()
+              .clamp(2, 6)
+              .toInt();
+          return GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: photos.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 1,
+            ),
+            itemBuilder: (context, index) {
+              final photo = photos[index];
+              return Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onOpen(photo),
+                  child: Column(
+                    children: [
                       Expanded(
                         child: SizedBox.expand(
                           child: _LibraryImage(
@@ -960,23 +1326,47 @@ class _PhotoGrid extends StatelessWidget {
                             fit: BoxFit.cover,
                             thumbnail: true,
                             unavailable: const ColoredBox(
-                              color: Color(0xFFECEDE8), child: Center(child: Icon(Icons.broken_image_outlined, color: _muted, size: 34)),
+                              color: Color(0xFFECEDE8),
+                              child: Center(
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  color: _muted,
+                                  size: 34,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                        child: Align(alignment: Alignment.centerLeft, child: Text(photo.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _ink, fontSize: 12, fontWeight: FontWeight.w600))),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            photo.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       ),
-                    ]),
+                    ],
                   ),
-                );
-              },
-            );
-          }),
-        ],
-      );
+                ),
+              );
+            },
+          );
+        },
+      ),
+    ],
+  );
 }
 
 class PhotoViewer extends StatelessWidget {
@@ -985,24 +1375,27 @@ class PhotoViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: const Color(0xFF101210),
-        appBar: AppBar(
-          backgroundColor: const Color(0xFF101210),
-          foregroundColor: Colors.white,
-          title: Text(photo.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-        body: Center(child: InteractiveViewer(
-          minScale: 0.5,
-          maxScale: 5,
-          child: _LibraryImage(
-            path: photo.path,
-            fit: BoxFit.contain,
-            unavailable: const Text('Photo unavailable. Select the library folder again.',
-              style: TextStyle(color: Colors.white),
-            ),
+    backgroundColor: const Color(0xFF101210),
+    appBar: AppBar(
+      backgroundColor: const Color(0xFF101210),
+      foregroundColor: Colors.white,
+      title: Text(photo.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+    ),
+    body: Center(
+      child: InteractiveViewer(
+        minScale: 0.5,
+        maxScale: 5,
+        child: _LibraryImage(
+          path: photo.path,
+          fit: BoxFit.contain,
+          unavailable: const Text(
+            'Photo unavailable. Select the library folder again.',
+            style: TextStyle(color: Colors.white),
           ),
-        )),
-      );
+        ),
+      ),
+    ),
+  );
 }
 
 class _LibraryImage extends StatefulWidget {
@@ -1028,13 +1421,17 @@ class _LibraryImageState extends State<_LibraryImage> {
   @override
   void didUpdateWidget(covariant _LibraryImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.path != widget.path) _localPath = AndroidLibrary.localFile(widget.path);
+    if (oldWidget.path != widget.path) {
+      _localPath = AndroidLibrary.localFile(widget.path);
+    }
   }
 
   Widget _image(String path) => Image.file(
     File(path),
     fit: widget.fit,
-    cacheWidth: widget.thumbnail && AndroidLibrary.isContentUri(widget.path) ? 480 : null,
+    cacheWidth: widget.thumbnail && AndroidLibrary.isContentUri(widget.path)
+        ? 480
+        : null,
     errorBuilder: (_, _, _) => widget.unavailable,
   );
 
@@ -1055,7 +1452,12 @@ class _LibraryImageState extends State<_LibraryImage> {
 }
 
 class _MediaFileList extends StatelessWidget {
-  const _MediaFileList({required this.title, required this.files, required this.kind, required this.onOpen});
+  const _MediaFileList({
+    required this.title,
+    required this.files,
+    required this.kind,
+    required this.onOpen,
+  });
 
   final String title;
   final List<LibraryMediaFile> files;
@@ -1064,44 +1466,92 @@ class _MediaFileList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('${files.length} ${files.length == 1 ? (kind == MediaKind.video ? 'video' : 'music file') : (kind == MediaKind.video ? 'videos' : 'music files')}', style: const TextStyle(color: _muted, fontSize: 13)),
-          const SizedBox(height: 14),
-          Text(title, style: const TextStyle(color: _ink, fontSize: 18, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 12),
-          for (final file in files)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  onTap: () => onOpen(file),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        '${files.length} ${files.length == 1 ? (kind == MediaKind.video ? 'video' : 'music file') : (kind == MediaKind.video ? 'videos' : 'music files')}',
+        style: const TextStyle(color: _muted, fontSize: 13),
+      ),
+      const SizedBox(height: 14),
+      Text(
+        title,
+        style: const TextStyle(
+          color: _ink,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 12),
+      for (final file in files)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 9),
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              onTap: () => onOpen(file),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFECEDE8))),
-                    child: Row(children: [
-                      Icon(kind == MediaKind.video ? Icons.movie_outlined : Icons.music_note_outlined, color: const Color(0xFF617E3E), size: 24),
-                      const SizedBox(width: 13),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _ink, fontSize: 13, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 4),
-                        Text(file.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 10)),
-                      ])),
-                    ]),
-                  ),
+                  border: Border.all(color: const Color(0xFFECEDE8)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      kind == MediaKind.video
+                          ? Icons.movie_outlined
+                          : Icons.music_note_outlined,
+                      color: const Color(0xFF617E3E),
+                      size: 24,
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            file.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            file.path,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: _muted, fontSize: 10),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-        ],
-      );
+          ),
+        ),
+    ],
+  );
 }
 
 class _BrandMark extends StatelessWidget {
   const _BrandMark({required this.size});
   final double size;
   @override
-  Widget build(BuildContext context) => Container(width: size, height: size, decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(size * .31)), child: Icon(Icons.play_arrow_rounded, size: size * .67, color: _green));
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: _ink,
+      borderRadius: BorderRadius.circular(size * .31),
+    ),
+    child: Icon(Icons.play_arrow_rounded, size: size * .67, color: _green),
+  );
 }

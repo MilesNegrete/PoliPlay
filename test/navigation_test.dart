@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/epub_scanner.dart';
 import 'package:poliplay/library_store.dart';
@@ -43,7 +43,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final nav = width >= 760 ? find.byType(ListView) : find.byType(NavigationBar);
+      final nav = width >= 760
+          ? find.byType(ListView)
+          : find.byType(NavigationBar);
       expect(find.text('Your home'), findsOneWidget);
       expect(find.text('My library'), findsNothing);
       expect(find.text('Library'), findsNothing);
@@ -54,10 +56,15 @@ void main() {
         'Music': 'Song',
         'Home': 'Your home',
       }.entries) {
-        await tester.tap(find.descendant(of: nav, matching: find.text(section.key)).first);
+        await tester.tap(
+          find.descendant(of: nav, matching: find.text(section.key)).first,
+        );
         await tester.pumpAndSettle();
         for (final item in ['A novel', 'Lake', 'Song', 'Your home', 'Clip']) {
-          expect(find.text(item), item == section.value ? findsOneWidget : findsNothing);
+          expect(
+            find.text(item),
+            item == section.value ? findsOneWidget : findsNothing,
+          );
         }
       }
     });
