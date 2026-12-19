@@ -5,10 +5,55 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'media_scanner.dart';
+import 'music_queue.dart';
+
+// Keep playback outside the navigator so changing routes never reopens a song.
+class MusicShell extends StatefulWidget {
+  const MusicShell({super.key, required this.builder});
+
+  final Widget Function(MusicQueue) builder;
+
+  @override
+  State<MusicShell> createState() => _MusicShellState();
+}
+
+class _MusicShellState extends State<MusicShell> {
+  final queue = MusicQueue();
+
+  @override
+  void dispose() {
+    queue.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: RepaintBoundary(
+          child: Navigator(
+            onGenerateRoute: (settings) =>
+                MaterialPageRoute<void>(settings: settings, builder: (_) => widget.builder(queue)),
+          ),
+        ),
+      ),
+      ListenableBuilder(
+        listenable: queue,
+        builder: (_, _) =>
+            queue.current == null ? const SizedBox.shrink() : MusicPlayerPage.banner(queue: queue),
+      ),
+    ],
+  );
+}
 
 class MusicPlayerPage extends StatefulWidget {
-  const MusicPlayerPage({super.key, required this.track});
+  const MusicPlayerPage({super.key, required this.track}) : queue = null;
 
+  MusicPlayerPage.banner({required MusicQueue this.queue})
+    : track = queue.current!,
+      super(key: ValueKey(queue.current!.path));
+
+  final MusicQueue? queue;
   final LibraryMediaFile track;
 
   @override
@@ -20,12 +65,59 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     Platform.isWindows ? 'poliplay/windows_music' : 'poliplay/android_music',
   );
 
+  ({double volume, bool muted, bool loop})? _lastSettings;
+
+  Map<String, Object> _settings() {
+    final queue = widget.queue!;
+    _lastSettings = (volume: queue.volume, muted: queue.muted, loop: queue.replayOnEnd);
+    return {'volume': queue.volume, 'muted': queue.muted, 'loop': queue.replayOnEnd};
+  }
+
   Future<void> _open() => _command('open', {
     'path': widget.track.path,
-    'title': widget.track.name,
+    'title': widget.track.displayName,
+    if (widget.track.artist != null) 'artist': widget.track.artist!,
+    if (widget.track.album != null) 'album': widget.track.album!,
+    if (widget.queue != null) 'restore': widget.queue!.restorePaused,
+    if (widget.queue != null) ..._settings(),
   });
 
-  late final Timer _timer;
+  @override
+  void didUpdateWidget(MusicPlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncPolling();
+    final queue = widget.queue;
+    if (queue != null && queue.playRequest != _lastPlayRequest) {
+      _lastPlayRequest = queue.playRequest;
+      unawaited(_command('play'));
+    }
+    if (queue != null &&
+        _lastSettings != (volume: queue.volume, muted: queue.muted, loop: queue.replayOnEnd)) {
+      unawaited(_command('settings', _settings()));
+    }
+  }
+
+  int? _lastPlayRequest;
+  Timer? _timer;
+  static _MusicPlayerPageState? _owner;
+
+  Future<void> _handleEvent(MethodCall event) async {
+    if (!mounted || widget.queue?.current?.path != widget.track.path) return;
+    switch (event.method) {
+      case 'next':
+        widget.queue!.next();
+      case 'previous':
+        widget.queue!.previous();
+      case 'play':
+        await _command('play');
+      case 'pause':
+      case 'interrupt':
+        await _command('pause');
+      case 'refresh':
+        await _command('state');
+    }
+  }
+
   Map<Object?, Object?> _state = const {};
   bool _pending = false;
   bool _opened = false;
@@ -35,31 +127,67 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.queue != null) {
+      _lastPlayRequest = widget.queue!.playRequest;
+      _owner = this;
+      _channel.setMethodCallHandler(_handleEvent);
+    }
     unawaited(_open());
+    _syncPolling();
+  }
+
+  void _syncPolling() {
+    if (widget.queue?.reading == true || widget.queue?.collapsed == true) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    if (_timer != null) return;
     final interval = Platform.isWindows ? const Duration(milliseconds: 500) : const Duration(seconds: 2);
     _timer = Timer.periodic(interval, (_) {
-      if (_opened && _seekPreview == null) unawaited(_command('state'));
+      if (_opened && !_pending && _seekPreview == null) unawaited(_command('state'));
     });
   }
 
   @override
   void dispose() {
-    _timer.cancel();
+    if (_owner == this) {
+      _owner = null;
+      _channel.setMethodCallHandler(null);
+    }
+    _timer?.cancel();
     super.dispose();
   }
 
   Future<void> _command(String name, [Map<String, Object>? args]) async {
-    if (_pending && name == 'state') return;
     _pending = true;
     try {
       final state = await _channel.invokeMapMethod<Object?, Object?>(name, args);
-      if (!mounted) return;
+      if (!mounted || (widget.queue != null && widget.queue!.current?.path != widget.track.path)) return;
+      final finished =
+          name != 'stop' &&
+          state?['path'] == widget.track.path &&
+          state?['ended'] == true &&
+          _state['ended'] != true;
       setState(() {
         _state = state ?? const {};
         _opened = true;
         _commandError = null;
       });
-      if (name == 'stop') Navigator.of(context).pop();
+      if (finished) {
+        if (widget.queue?.replayOnEnd == true) {
+          await _command('play');
+        } else {
+          widget.queue?.next();
+        }
+      } else if (name == 'stop') {
+        _timer?.cancel();
+        if (widget.queue != null) {
+          widget.queue!.stop();
+        } else {
+          Navigator.of(context).pop();
+        }
+      }
     } on PlatformException catch (error) {
       if (mounted) setState(() => _commandError = error.message ?? 'Playback failed.');
     } finally {
@@ -75,14 +203,267 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   @override
   Widget build(BuildContext context) {
     final current = _state['path'] == widget.track.path;
-    final playing = current && _state['playing'] == true;
-    final loading = !_opened || (current && _state['loading'] == true);
+    final ended = current && _state['ended'] == true;
+    final playing = current && !ended && _state['playing'] == true;
+    final loading = !_opened || (current && !ended && _state['loading'] == true);
     final error = _commandError ?? (current ? _state['error'] as String? : null);
     final duration = (_state['duration'] as num?)?.toDouble() ?? 0;
     final position = (_seekPreview ?? (_state['position'] as num?)?.toDouble() ?? 0)
         .clamp(0.0, duration > 0 ? duration : 0.0)
         .toDouble();
     final canSeek = current && duration > 0 && _state['seekable'] == true && error == null;
+
+    final slider = Slider(
+      value: position,
+      max: duration > 0 ? duration : 1,
+      onChanged: canSeek ? (value) => setState(() => _seekPreview = value) : null,
+      onChangeEnd: canSeek
+          ? (value) {
+              setState(() => _seekPreview = null);
+              unawaited(_command('seek', {'position': value.round()}));
+            }
+          : null,
+    );
+    final VoidCallback? toggle = loading && error == null
+        ? null
+        : () {
+            if (!current || error != null) {
+              unawaited(_open());
+            } else {
+              unawaited(_command(playing ? 'pause' : 'play'));
+            }
+          };
+
+    final queue = widget.queue;
+    if (queue != null) {
+      const green = Color(0xFFB9EF6A);
+      final width = MediaQuery.sizeOf(context).width;
+      final compact = width < 790;
+      final narrow = width < 530;
+      final percent = '${(queue.volume * 100).round()}%';
+      final volume = SizedBox(
+        width: narrow ? 140 : 152,
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: queue.muted ? 'Unmute' : 'Mute',
+              color: queue.muted ? green : Colors.white,
+              onPressed: queue.toggleMute,
+              icon: Icon(
+                queue.muted || queue.volume == 0
+                    ? Icons.volume_off_rounded
+                    : queue.volume < 0.5
+                    ? Icons.volume_down_rounded
+                    : Icons.volume_up_rounded,
+              ),
+            ),
+            Expanded(
+              child: Tooltip(
+                message: 'Volume $percent',
+                child: Slider(
+                  key: const ValueKey('volume'),
+                  value: queue.volume,
+                  activeColor: queue.muted ? Colors.white38 : green,
+                  inactiveColor: Colors.white24,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  semanticFormatterCallback: (value) => '${(value * 100).round()}%',
+                  onChanged: queue.setVolume,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      final title = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            error != null
+                ? 'Playback failed'
+                : ended
+                ? 'Finished'
+                : loading
+                ? 'Loading...'
+                : playing
+                ? 'Now playing'
+                : 'Paused',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: error == null ? green : Colors.red.shade200, fontSize: 12),
+          ),
+          const SizedBox(height: 3),
+          Tooltip(
+            message: widget.track.path,
+            child: Text(
+              widget.track.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      );
+      final timeline = error != null
+          ? Tooltip(
+              message: error,
+              child: Text(error, maxLines: 2, overflow: TextOverflow.ellipsis),
+            )
+          : Row(
+              children: [
+                Text(_time(position)),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: green,
+                      inactiveTrackColor: Colors.white24,
+                      thumbColor: green,
+                      trackHeight: 3,
+                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                    ),
+                    child: slider,
+                  ),
+                ),
+                Text(_time(duration)),
+              ],
+            );
+      final collapse = IconButton(
+        tooltip: queue.collapsed ? 'Expand player' : 'Collapse player',
+        color: Colors.white70,
+        onPressed: queue.toggleCollapsed,
+        icon: Icon(queue.collapsed ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down),
+      );
+      if (queue.collapsed) {
+        return Material(
+          color: const Color(0xFF18201D),
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  widget.track.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+              IconButton(
+                tooltip: playing ? 'Pause' : 'Play',
+                color: green,
+                onPressed: toggle,
+                icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+              ),
+              IconButton(
+                tooltip: 'Next track',
+                color: Colors.white,
+                disabledColor: Colors.white30,
+                onPressed: queue.hasNext ? queue.next : null,
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+              collapse,
+            ],
+          ),
+        );
+      }
+      final controls = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: queue.shuffle ? 'Shuffle: on' : 'Shuffle: off',
+            color: queue.shuffle ? green : Colors.white70,
+            onPressed: queue.toggleShuffle,
+            icon: const Icon(Icons.shuffle_rounded),
+          ),
+          IconButton(
+            tooltip: 'Previous track',
+            color: Colors.white,
+            disabledColor: Colors.white30,
+            onPressed: queue.hasPrevious ? queue.previous : null,
+            icon: const Icon(Icons.skip_previous_rounded),
+          ),
+          IconButton.filled(
+            tooltip: error != null
+                ? 'Retry'
+                : playing
+                ? 'Pause'
+                : 'Play',
+            style: IconButton.styleFrom(backgroundColor: green, foregroundColor: Colors.black),
+            onPressed: toggle,
+            icon: Icon(
+              error != null
+                  ? Icons.refresh
+                  : playing
+                  ? Icons.pause
+                  : Icons.play_arrow,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Next track',
+            color: Colors.white,
+            disabledColor: Colors.white30,
+            onPressed: queue.hasNext ? queue.next : null,
+            icon: const Icon(Icons.skip_next_rounded),
+          ),
+          IconButton(
+            tooltip: switch (queue.repeat) {
+              MusicRepeatMode.off => 'Repeat: off',
+              MusicRepeatMode.all => 'Repeat: all',
+              MusicRepeatMode.one => 'Repeat: one',
+            },
+            color: queue.repeat == MusicRepeatMode.off ? Colors.white70 : green,
+            onPressed: queue.cycleRepeat,
+            icon: Icon(queue.repeat == MusicRepeatMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Stop',
+            color: Colors.white,
+            onPressed: () => unawaited(_command('stop')),
+            icon: const Icon(Icons.stop_rounded),
+          ),
+          collapse,
+        ],
+      );
+      return Material(
+        color: const Color(0xFF18201D),
+        child: DefaultTextStyle(
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 24, vertical: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    if (width >= 960) ...[
+                      const Icon(Icons.music_note_rounded, color: green, size: 28),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(child: title),
+                    const SizedBox(width: 12),
+                    if (!compact && !queue.reading) ...[
+                      Expanded(flex: 2, child: timeline),
+                      const SizedBox(width: 24),
+                    ],
+                    if (!narrow) controls,
+                    if (!compact || narrow) volume,
+                  ],
+                ),
+                if (compact && !narrow)
+                  Row(
+                    children: [
+                      if (!queue.reading) Expanded(child: timeline) else const Spacer(),
+                      volume,
+                    ],
+                  ),
+                if (narrow && !queue.reading) timeline,
+                if (narrow) FittedBox(fit: BoxFit.scaleDown, child: controls),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Now playing')),
@@ -95,47 +476,43 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
             children: [
               Icon(Icons.music_note_outlined, size: 72, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 24),
-              Text(widget.track.name, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+              Text(
+                widget.track.displayName,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
               const SizedBox(height: 24),
               if (error != null)
                 Text('Could not play this track. $error', textAlign: TextAlign.center)
               else if (loading)
                 const Center(child: CircularProgressIndicator())
               else ...[
-                Slider(
-                  value: position,
-                  max: duration > 0 ? duration : 1,
-                  onChanged: canSeek ? (value) => setState(() => _seekPreview = value) : null,
-                  onChangeEnd: canSeek ? (value) {
-                    setState(() => _seekPreview = null);
-                    unawaited(_command('seek', {'position': value.round()}));
-                  } : null,
+                slider,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(_time(position), semanticsLabel: 'Elapsed ${_time(position)}'),
+                    Text(_time(duration)),
+                  ],
                 ),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text(_time(position), semanticsLabel: 'Elapsed ${_time(position)}'),
-                  Text(_time(duration)),
-                ]),
               ],
               const SizedBox(height: 20),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                FilledButton.icon(
-                  onPressed: loading && error == null ? null : () {
-                    if (!current || error != null) {
-                      unawaited(_open());
-                    } else {
-                      unawaited(_command(playing ? 'pause' : 'play'));
-                    }
-                  },
-                  icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                  label: Text(playing ? 'Pause' : 'Play'),
-                ),
-                const SizedBox(width: 12),
-                OutlinedButton.icon(
-                  onPressed: current ? () => unawaited(_command('stop')) : null,
-                  icon: const Icon(Icons.stop),
-                  label: const Text('Stop'),
-                ),
-              ]),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: toggle,
+                    icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                    label: Text(playing ? 'Pause' : 'Play'),
+                  ),
+                  const SizedBox(width: 12),
+                  OutlinedButton.icon(
+                    onPressed: current ? () => unawaited(_command('stop')) : null,
+                    icon: const Icon(Icons.stop),
+                    label: const Text('Stop'),
+                  ),
+                ],
+              ),
             ],
           ),
         ),

@@ -42,6 +42,11 @@ class LibrarySnapshot {
               path: item['path'] as String,
               name: item['name'] as String,
               kind: MediaKind.values.byName(item['kind'] as String),
+              title: item['title'] as String?,
+              artist: item['artist'] as String?,
+              album: item['album'] as String?,
+              number: item['number'] as int? ?? 0,
+              indexed: item['indexed'] == true,
             ))
         .toList();
 
@@ -72,6 +77,10 @@ class LibrarySnapshot {
                 'path': media.path,
                 'name': media.name,
                 'kind': media.kind.name,
+                if (media.indexed) ...{
+                  'indexed': true, 'title': media.title, 'artist': media.artist,
+                  'album': media.album, 'number': media.number,
+                },
               })
           .toList(),
     };
@@ -156,6 +165,11 @@ class LibraryStore {
     final directory = Directory('$basePath${Platform.pathSeparator}poliplay');
     await directory.create(recursive: true);
     return File('${directory.path}${Platform.pathSeparator}library.json');
+  }
+
+  Future<File> musicFile() async {
+    final folder = (await _indexFile()).parent;
+    return File('${folder.path}${Platform.pathSeparator}music.json');
   }
 
   Future<Map<String, dynamic>?> _readIndex() async {

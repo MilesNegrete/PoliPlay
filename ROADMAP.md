@@ -2,7 +2,7 @@
 
 PoliPlay brings Books, Audiobooks, Music, Video and Photos together. Local files work offline. A home server is optional.
 
-The current Flutter app reads EPUBs, displays photos and indexes local music and video. Only the Linux runner is checked in. The milestones below are planned work.
+The Flutter app reads EPUBs, displays photos, indexes local music and video, and plays music on Windows and Android. The repository includes Android, Linux, macOS, and Windows runners.
 
 ## Foundation
 
@@ -12,7 +12,8 @@ The current Flutter app reads EPUBs, displays photos and indexes local music and
 
 ## Players and annotations
 
-4. **Music.** Add albums, artists, playlists, search, shuffle, repeat and a persistent queue. Support headset and system controls, interruptions and a collapsible mini-player. Hide progress subscriptions during immersive reading so music does not repaint the book.
+4. **Music.** Implemented on Windows with albums, artists, playlists, search, shuffle, repeat, a persistent queue and a collapsible mini-player. System media commands support compatible headset controls. Output changes and audio interruptions pause playback. The reader and collapsed player use playback events without polling for progress. Remaining validation includes physical headset and interruption tests, plus feature parity on other platforms.
+>>>>>YOU ARE HERE<<<<<
 5. **Audiobooks.** Give recordings a separate library and playback state. Support M4B chapters and ordered multi-file books. Show whole-book and chapter progress together, speed-adjusted time remaining, chapter navigation, configurable skips, speed, sleep timer and automatic resume. Allow manual correction of classification and file order.
 6. **Match books.** Scan accessible EPUB, MOBI and PDF metadata. Rank candidates by identifiers, title, author, language, series and edition. Ask before linking. Offer rejection, deferral, manual linking and unlinking. Remember rejected pairs and flag abridgments or translations.
 7. **Book notes and audio clips.** Deliver the Markdown notebook in stages 7a–7d below. Keep bookmarks and audio clips available independently. Let listeners mark a start and end, preview and adjust the interval, then save a reference to the original recording. Show corresponding text only when a reliable mapping exists.
