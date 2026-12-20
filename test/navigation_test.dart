@@ -14,6 +14,11 @@ class _Library extends LibraryStore {
     books: [EpubBook(path: 'novel.epub', title: 'A novel')],
     photos: [LibraryPhoto(path: 'lake.jpg', name: 'Lake')],
     mediaFiles: [
+      LibraryMediaFile(
+        path: 'novel.m4b',
+        name: 'Recording',
+        kind: MediaKind.audiobook,
+      ),
       LibraryMediaFile(path: 'song.mp3', name: 'Song', kind: MediaKind.music),
       LibraryMediaFile(path: 'clip.mp4', name: 'Clip', kind: MediaKind.video),
     ],
@@ -52,6 +57,7 @@ void main() {
       expect(find.text('Movies watched'), findsNothing);
       for (final section in {
         'Books': 'A novel',
+        'Audiobooks': 'Recording',
         'Pictures': 'Lake',
         'Music': 'Song',
         'Home': 'Your home',
@@ -60,7 +66,14 @@ void main() {
           find.descendant(of: nav, matching: find.text(section.key)).first,
         );
         await tester.pumpAndSettle();
-        for (final item in ['A novel', 'Lake', 'Song', 'Your home', 'Clip']) {
+        for (final item in [
+          'A novel',
+          'Recording',
+          'Lake',
+          'Song',
+          'Your home',
+          'Clip',
+        ]) {
           expect(
             find.text(item),
             item == section.value ? findsOneWidget : findsNothing,

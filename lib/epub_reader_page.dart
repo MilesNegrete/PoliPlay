@@ -6,6 +6,8 @@ import 'package:galley/galley.dart' as galley;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'reader_state_store.dart';
+import 'reader_controls.dart';
+import 'mobi_reader.dart';
 
 const _lightReaderBackground = Color(0xFFF2EEE5);
 const _darkReaderBackground = Color(0xFF151719);
@@ -134,10 +136,12 @@ class EpubReaderPage extends StatefulWidget {
     required this.path,
     required this.title,
     this.wordCount = 0,
+    this.isMobi = false,
     this.author,
   });
 
   final String path;
+  final bool isMobi;
   final String title;
   final int wordCount;
   final String? author;
@@ -196,7 +200,9 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
       _appearance = _ReaderAppearance.fromJson(savedState.settings);
       _controller.preferences = _appearance.preferences;
 
-      final book = await galley.EpubBook.open(widget.path);
+      final book = widget.isMobi
+          ? await galley.EpubBook.fromBytes(await openMobi(widget.path))
+          : await galley.EpubBook.open(widget.path);
       if (!mounted) {
         await book.close();
         return;
@@ -461,159 +467,174 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: _appearance.isDark
-        ? _darkReaderBackground
-        : _lightReaderBackground,
-    appBar: AppBar(
+  Widget build(BuildContext context) => ReaderControls(
+    enabled: !_isOpening && _error == null && _book != null,
+    turn: (direction) {
+      if (direction < 0) {
+        _controller.previous();
+      } else {
+        _controller.next();
+      }
+    },
+    child: Scaffold(
       backgroundColor: _appearance.isDark
           ? _darkReaderBackground
           : _lightReaderBackground,
-      foregroundColor: _appearance.isDark
-          ? _darkReaderForeground
-          : _lightReaderForeground,
-      titleSpacing: 8,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            widget.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16),
-          ),
-          if (widget.author != null)
+      appBar: AppBar(
+        backgroundColor: _appearance.isDark
+            ? _darkReaderBackground
+            : _lightReaderBackground,
+        foregroundColor: _appearance.isDark
+            ? _darkReaderForeground
+            : _lightReaderForeground,
+        titleSpacing: 8,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Text(
-              widget.author!,
+              widget.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF77736B)),
+              style: const TextStyle(fontSize: 16),
+            ),
+            if (widget.author != null)
+              Text(
+                widget.author!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, color: Color(0xFF77736B)),
+              ),
+          ],
+        ),
+        actions: [
+          const ReaderVolumeButton(),
+          IconButton(
+            tooltip: 'Reader settings',
+            onPressed: _isOpening ? null : _showSettings,
+            icon: const Icon(Icons.text_format_rounded),
+          ),
+          IconButton(
+            tooltip: 'Table of contents',
+            onPressed: _book == null || _isOpening ? null : _showContents,
+            icon: const Icon(Icons.format_list_bulleted_rounded),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ValueListenableBuilder<galley.ReaderState>(
+              valueListenable: _controller,
+              builder: (context, state, _) {
+                final readerError =
+                    _error ??
+                    (state.status is galley.ReaderFailed
+                        ? (state.status as galley.ReaderFailed).error.toString()
+                        : null);
+                if (readerError != null) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'Could not open this book.\n$readerError',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    galley.GalleyReader(
+                      edgeTaps: const galley.EdgeTapZones(
+                        fraction: edgeFraction,
+                      ),
+                      controller: _controller,
+                      turnDuration: const Duration(milliseconds: 140),
+                    ),
+                    if (_isOpening || state.status is galley.ReaderOpening)
+                      ColoredBox(
+                        color: _appearance.isDark
+                            ? _darkReaderBackground
+                            : _lightReaderBackground,
+                        child: const Center(child: CircularProgressIndicator()),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+          if (_error == null &&
+              _controller.value.status is! galley.ReaderFailed)
+            SafeArea(
+              top: false,
+              child: ValueListenableBuilder<galley.ReaderState>(
+                valueListenable: _controller,
+                builder: (context, state, _) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LinearProgressIndicator(
+                      value: state.progress.clamp(0.0, 1.0).toDouble(),
+                      minHeight: 2,
+                      backgroundColor: _appearance.isDark
+                          ? const Color(0xFF33383B)
+                          : const Color(0xFFE2DED5),
+                      color: _appearance.isDark
+                          ? const Color(0xFFB9EF6A)
+                          : const Color(0xFF617E3E),
+                    ),
+                    Container(
+                      height: 58,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: _appearance.isDark
+                            ? _darkReaderBackground
+                            : _lightReaderBackground,
+                        border: Border(
+                          top: BorderSide(
+                            color: _appearance.isDark
+                                ? const Color(0xFF34383A)
+                                : const Color(0xFFE2DED5),
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          IconButton(
+                            tooltip: 'Previous page',
+                            onPressed: _book == null || _isOpening
+                                ? null
+                                : () => _controller.previous(),
+                            icon: const Icon(Icons.chevron_left_rounded),
+                          ),
+                          Text(
+                            state.page == null
+                                ? 'Opening…'
+                                : '${state.page} / ${state.pageIsEstimate ? '~' : ''}${state.estimatedTotalPages}  ·  ${(state.progress * 100).round()}%',
+                            style: TextStyle(
+                              color: _appearance.isDark
+                                  ? const Color(0xFFB7B8B5)
+                                  : const Color(0xFF77736B),
+                              fontSize: 12,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Next page',
+                            onPressed: _book == null || _isOpening
+                                ? null
+                                : () => _controller.next(),
+                            icon: const Icon(Icons.chevron_right_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
         ],
       ),
-      actions: [
-        IconButton(
-          tooltip: 'Reader settings',
-          onPressed: _isOpening ? null : _showSettings,
-          icon: const Icon(Icons.text_format_rounded),
-        ),
-        IconButton(
-          tooltip: 'Table of contents',
-          onPressed: _book == null || _isOpening ? null : _showContents,
-          icon: const Icon(Icons.format_list_bulleted_rounded),
-        ),
-      ],
-    ),
-    body: Column(
-      children: [
-        Expanded(
-          child: ValueListenableBuilder<galley.ReaderState>(
-            valueListenable: _controller,
-            builder: (context, state, _) {
-              final readerError =
-                  _error ??
-                  (state.status is galley.ReaderFailed
-                      ? (state.status as galley.ReaderFailed).error.toString()
-                      : null);
-              if (readerError != null) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'Could not open this book.\n$readerError',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                );
-              }
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  galley.GalleyReader(
-                    controller: _controller,
-                    turnDuration: const Duration(milliseconds: 140),
-                  ),
-                  if (_isOpening || state.status is galley.ReaderOpening)
-                    ColoredBox(
-                      color: _appearance.isDark
-                          ? _darkReaderBackground
-                          : _lightReaderBackground,
-                      child: const Center(child: CircularProgressIndicator()),
-                    ),
-                ],
-              );
-            },
-          ),
-        ),
-        if (_error == null && _controller.value.status is! galley.ReaderFailed)
-          SafeArea(
-            top: false,
-            child: ValueListenableBuilder<galley.ReaderState>(
-              valueListenable: _controller,
-              builder: (context, state, _) => Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  LinearProgressIndicator(
-                    value: state.progress.clamp(0.0, 1.0).toDouble(),
-                    minHeight: 2,
-                    backgroundColor: _appearance.isDark
-                        ? const Color(0xFF33383B)
-                        : const Color(0xFFE2DED5),
-                    color: _appearance.isDark
-                        ? const Color(0xFFB9EF6A)
-                        : const Color(0xFF617E3E),
-                  ),
-                  Container(
-                    height: 58,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    decoration: BoxDecoration(
-                      color: _appearance.isDark
-                          ? _darkReaderBackground
-                          : _lightReaderBackground,
-                      border: Border(
-                        top: BorderSide(
-                          color: _appearance.isDark
-                              ? const Color(0xFF34383A)
-                              : const Color(0xFFE2DED5),
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        IconButton(
-                          tooltip: 'Previous page',
-                          onPressed: _book == null || _isOpening
-                              ? null
-                              : () => _controller.previous(),
-                          icon: const Icon(Icons.chevron_left_rounded),
-                        ),
-                        Text(
-                          state.page == null
-                              ? 'Opening…'
-                              : '${state.page} / ${state.pageIsEstimate ? '~' : ''}${state.estimatedTotalPages}  ·  ${(state.progress * 100).round()}%',
-                          style: TextStyle(
-                            color: _appearance.isDark
-                                ? const Color(0xFFB7B8B5)
-                                : const Color(0xFF77736B),
-                            fontSize: 12,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Next page',
-                          onPressed: _book == null || _isOpening
-                              ? null
-                              : () => _controller.next(),
-                          icon: const Icon(Icons.chevron_right_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
     ),
   );
 }

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,7 +48,7 @@ void main() {
   );
 
   testWidgets(
-    'Windows player opens a local path and controls the active track',
+    'Music banner controls playback and advances the queue at phone width',
     (tester) async {
       const track = LibraryMediaFile(
         path: r'C:\Music\Björk #1.mp3',
@@ -72,7 +70,7 @@ void main() {
       var ended = false;
       final calls = <MethodCall>[];
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = MethodChannel('poliplay/windows_music');
+      final channel = playbackChannel;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
         if (call.method == 'open') {
@@ -159,13 +157,13 @@ void main() {
       expect(currentPath, track.path);
 
       ended = true;
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       await tester.pump();
       expect(currentPath, next.path);
       expect(find.text(next.name), findsOneWidget);
       ended = true;
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       expect(find.text('Finished'), findsOneWidget);
       expect(currentPath, next.path);
@@ -180,7 +178,7 @@ void main() {
       await tester.pump();
       expect(calls.last.arguments['loop'], true);
       ended = true;
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       expect(calls.last.method, 'play');
       expect(currentPath, track.path);
@@ -282,6 +280,5 @@ void main() {
       expect(find.byType(MusicPlayerPage), findsNothing);
       expect(find.text('Library'), findsOneWidget);
     },
-    skip: !Platform.isWindows,
   );
 }

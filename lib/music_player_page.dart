@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 
 import 'media_scanner.dart';
 import 'music_queue.dart';
@@ -41,9 +42,15 @@ class _MusicShellState extends State<MusicShell> {
       ),
       ListenableBuilder(
         listenable: queue,
-        builder: (_, _) => queue.current == null
+        builder: (_, _) => queue.current == null || queue.suspended
             ? const SizedBox.shrink()
-            : MusicPlayerPage.banner(queue: queue),
+            : ColoredBox(
+                color: const Color(0xFF18201D),
+                child: SafeArea(
+                  top: false,
+                  child: MusicPlayerPage.banner(queue: queue),
+                ),
+              ),
       ),
     ],
   );
@@ -64,9 +71,7 @@ class MusicPlayerPage extends StatefulWidget {
 }
 
 class _MusicPlayerPageState extends State<MusicPlayerPage> {
-  static final _channel = MethodChannel(
-    Platform.isWindows ? 'poliplay/windows_music' : 'poliplay/android_music',
-  );
+  static final _channel = playbackChannel;
 
   ({double volume, bool muted, bool loop})? _lastSettings;
 
@@ -173,22 +178,26 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   void dispose() {
     if (_owner == this) {
       _owner = null;
-      _channel.setMethodCallHandler(null);
+      if (widget.queue?.suspended != true) _channel.setMethodCallHandler(null);
     }
     _timer?.cancel();
     super.dispose();
   }
 
   Future<void> _command(String name, [Map<String, Object>? args]) async {
+    if (widget.queue?.suspended == true) return;
     _pending = true;
     try {
       final state = await _channel.invokeMapMethod<Object?, Object?>(
         name,
         args,
       );
-      if (!mounted ||
+      if (!mounted || widget.queue?.suspended == true ||
           (widget.queue != null &&
               widget.queue!.current?.path != widget.track.path)) {
+        return;
+      }
+      if (name == 'state' && _commandError == null && mapEquals(_state, state)) {
         return;
       }
       final finished =

@@ -2,6 +2,7 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  private let audio = MacAudioPlayer()
   private var libraryFolder: URL?
 
   override func awakeFromNib() {
@@ -11,6 +12,21 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+
+    let playback = FlutterMethodChannel(
+      name: "poliplay/macos_music", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    audio.refresh = { playback.invokeMethod("refresh", arguments: nil) }
+    playback.setMethodCallHandler { [weak self] call, result in
+      guard let audio = self?.audio else { result(nil); return }
+      let args = call.arguments as? [String: Any] ?? [:]
+      audio.handle(call.method, args) { response in
+        switch response {
+        case .success(let state): result(state)
+        case .failure(let error):
+          result(FlutterError(code: "playback", message: error.localizedDescription, details: nil))
+        }
+      }
+    }
 
     let channel = FlutterMethodChannel(
       name: "poliplay/library", binaryMessenger: flutterViewController.engine.binaryMessenger)

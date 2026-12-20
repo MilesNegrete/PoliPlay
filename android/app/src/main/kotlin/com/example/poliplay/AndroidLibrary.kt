@@ -3,6 +3,7 @@ package com.example.poliplay
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -25,6 +26,29 @@ internal class AndroidLibrary(private val activity: Activity) {
             "pickFolder" -> pickFolder(call.argument<String>("initialUri"), result)
             "listFiles" -> background(result) {
                 listFiles(Uri.parse(requireNotNull(call.argument<String>("uri"))))
+            }
+            "duration" -> background(result) {
+                val reader = MediaMetadataRetriever()
+                try {
+                    reader.setDataSource(activity, Uri.parse(requireNotNull(call.argument<String>("uri"))))
+                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                } finally {
+                    reader.release()
+                }
+            }
+            "range" -> background(result) {
+                val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
+                val offset = requireNotNull(call.argument<Number>("offset")).toLong()
+                val length = requireNotNull(call.argument<Int>("length"))
+                require(length in 0..33554432)
+                requireNotNull(resolver.openFileDescriptor(uri, "r")).use { descriptor ->
+                    java.io.FileInputStream(descriptor.fileDescriptor).use { input ->
+                        input.channel.position(offset)
+                        val buffer = java.nio.ByteBuffer.allocate(length)
+                        while (buffer.hasRemaining() && input.channel.read(buffer) > 0) {}
+                        buffer.array().copyOf(buffer.position())
+                    }
+                }
             }
             "localFile" -> background(result) {
                 localFile(
@@ -80,7 +104,9 @@ internal class AndroidLibrary(private val activity: Activity) {
         val pending = ArrayDeque<String>()
         val visited = mutableSetOf<String>()
         val files = mutableListOf<Map<String, String>>()
-        pending.add(DocumentsContract.getTreeDocumentId(tree))
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        val folders = mutableMapOf(root to root)
+        pending.add(root)
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS)
         while (pending.isNotEmpty()) {
@@ -94,12 +120,15 @@ internal class AndroidLibrary(private val activity: Activity) {
                     val id = it.getString(0) ?: continue
                     val mimeType = it.getString(2)
                     if (mimeType == Document.MIME_TYPE_DIR) {
+                        folders[id] = "${folders[parent]}/${it.getString(1) ?: id}"
                         pending.add(id)
                     } else if (it.getInt(3) and Document.FLAG_VIRTUAL_DOCUMENT == 0) {
                         val document = DocumentsContract.buildDocumentUriUsingTree(tree, id)
                         val name = it.getString(1)?.takeUnless { value -> value.isBlank() }
                             ?: id.substringAfterLast('/').substringAfterLast(':')
-                        files.add(mapOf("uri" to document.toString(), "name" to name, "mimeType" to mimeType.orEmpty()))
+                        files.add(mapOf("uri" to document.toString(), "name" to name,
+                            "folder" to (if ('/' in parent) parent else folders.getValue(parent)),
+                            "mimeType" to mimeType.orEmpty()))
                     }
                 }
             }

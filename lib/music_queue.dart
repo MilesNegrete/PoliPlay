@@ -20,6 +20,20 @@ class MusicQueue extends ChangeNotifier {
   bool _muted = false;
   bool _collapsed = false;
   bool _reading = false;
+  bool _suspended = false;
+  bool get suspended => _suspended;
+
+  void suspendForBook() {
+    _suspended = true;
+    _restorePaused = true;
+    notifyListeners();
+  }
+
+  void resumeMusic() {
+    _suspended = false;
+    notifyListeners();
+  }
+
   bool _restorePaused = false;
   int _playRequest = 0;
   int get playRequest => _playRequest;
@@ -85,6 +99,7 @@ class MusicQueue extends ChangeNotifier {
   }
 
   void select(LibraryMediaFile song, {List<LibraryMediaFile>? from}) {
+    _suspended = false;
     _restorePaused = false;
     _playRequest++;
     _current = _library[song.path] ?? song;
@@ -124,6 +139,7 @@ class MusicQueue extends ChangeNotifier {
   }
 
   void jump(int index) {
+    _suspended = false;
     _restorePaused = false;
     _playRequest++;
     _index = index;
@@ -172,6 +188,7 @@ class MusicQueue extends ChangeNotifier {
   void stop() {
     _current = null;
     _index = -1;
+    _suspended = false;
     _restorePaused = false;
     _changed();
   }

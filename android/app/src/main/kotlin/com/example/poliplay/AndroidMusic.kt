@@ -16,20 +16,42 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
-internal class AndroidMusic(private val context: Context) {
+internal class AndroidMusic(private val context: Context, private val refresh: () -> Unit) {
     private var connection: ListenableFuture<MediaController>? = null
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("open", "state", "play", "pause", "seek", "stop")) {
+        if (call.method !in setOf("open", "state", "play", "pause", "seek", "stop", "settings", "speed")) {
             result.notImplemented()
             return
         }
         val future = connection ?: MediaController.Builder(
             context, SessionToken(context, ComponentName(context, MusicPlaybackService::class.java)),
-        ).buildAsync().also { connection = it }
+        ).buildAsync().also { pending ->
+            connection = pending
+            pending.addListener({
+                if (connection === pending) {
+                    runCatching { pending.get() }.getOrNull()?.addListener(object : Player.Listener {
+                        override fun onEvents(player: Player, events: Player.Events) {
+                            if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,
+                                    Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAYER_ERROR,
+                                    Player.EVENT_POSITION_DISCONTINUITY)) refresh()
+                        }
+                    })
+                }
+            }, ContextCompat.getMainExecutor(context))
+        }
         future.addListener({
             try {
                 val player = future.get()
+                if (call.method == "open" || call.method == "settings") {
+                    player.volume = if (call.argument<Boolean>("muted") == true) 0f
+                        else call.argument<Number>("volume")?.toFloat()?.coerceIn(0f, 1f) ?: 1f
+                    player.repeatMode = if (call.argument<Boolean>("loop") == true)
+                        Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                }
+                if (call.method == "open" || call.method == "speed") {
+                    player.setPlaybackSpeed(call.argument<Number>("speed")?.toFloat() ?: 1f)
+                }
                 when (call.method) {
                     "open" -> {
                         val path = requireNotNull(call.argument<String>("path"))
@@ -42,6 +64,9 @@ internal class AndroidMusic(private val context: Context) {
                                 .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
                                 .build())
                             player.prepare()
+                            player.playWhenReady = call.argument<Boolean>("restore") != true
+                        } else if (call.argument<Boolean>("restore") != true) {
+                            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                             player.play()
                         }
                     }
@@ -58,6 +83,7 @@ internal class AndroidMusic(private val context: Context) {
                 }
                 result.success(mapOf(
                     "path" to player.currentMediaItem?.mediaId,
+                    "ended" to (player.playbackState == Player.STATE_ENDED),
                     "playing" to player.isPlaying,
                     "loading" to (player.playbackState == Player.STATE_BUFFERING),
                     "position" to player.currentPosition,

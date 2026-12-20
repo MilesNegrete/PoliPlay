@@ -2,13 +2,22 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-enum MediaKind { video, music }
+final playbackChannel = MethodChannel(
+  Platform.isWindows
+      ? 'poliplay/windows_music'
+      : Platform.isMacOS
+      ? 'poliplay/macos_music'
+      : 'poliplay/android_music',
+);
+
+enum MediaKind { video, music, audiobook }
 
 class LibraryMediaFile {
   const LibraryMediaFile({
     required this.path,
     required this.name,
     required this.kind,
+    this.folder,
     this.title,
     this.artist,
     this.album,
@@ -19,6 +28,7 @@ class LibraryMediaFile {
   final String path;
   final String name;
   final MediaKind kind;
+  final String? folder;
   final String? title;
   final String? artist;
   final String? album;
@@ -50,6 +60,7 @@ class LibraryMediaFile {
         path: path,
         name: name,
         kind: kind,
+        folder: folder,
         indexed: true,
         title: tag('title'),
         artist: tag('artist'),
@@ -102,6 +113,7 @@ class MediaScanner {
     final dot = name.lastIndexOf('.');
     if (dot < 0) return null;
     final extension = name.substring(dot).toLowerCase();
+    if (extension == '.m4b') return MediaKind.audiobook;
     if (_videoExtensions.contains(extension)) return MediaKind.video;
     if (_audioExtensions.contains(extension)) return MediaKind.music;
     return null;

@@ -5,8 +5,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'android_library.dart';
+import 'audiobooks.dart';
+import 'audiobook_view.dart';
 import 'epub_scanner.dart';
 import 'epub_reader_page.dart';
+import 'pdf_reader_page.dart';
 import 'photo_scanner.dart';
 import 'media_scanner.dart';
 import 'library_store.dart';
@@ -39,7 +42,7 @@ class PoliPlayApp extends StatelessWidget {
         ),
         fontFamily: 'Arial',
       ),
-      home: Platform.isWindows
+      home: Platform.isWindows || Platform.isAndroid || Platform.isMacOS
           ? MusicShell(builder: (queue) => HomePage(queue: queue))
           : const HomePage(),
     );
@@ -65,6 +68,32 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   _Section _section = _Section.home;
+  final _shelf = AudioShelf();
+  late final _player = BookPlayer(_shelf, widget.queue);
+  List<LibraryMediaFile> get _songs => [
+    for (final file in _mediaFiles)
+      if (file.kind != MediaKind.video && !_shelf.contains(file))
+        file.kind == MediaKind.music
+            ? file
+            : LibraryMediaFile(
+                path: file.path,
+                name: file.name,
+                kind: MediaKind.music,
+              ),
+  ];
+
+  void _classify(LibraryMediaFile file, bool book) {
+    _player.close();
+    final queue = widget.queue;
+    if (book && queue?.current?.path == file.path) {
+      unawaited(playbackChannel.invokeMethod<void>('stop'));
+      queue!.stop();
+    }
+    setState(() => _shelf.classify(file, book));
+    queue?.setLibrary(_songs);
+    if (queue?.suspended == true) queue!.resumeMusic();
+  }
+
   final _epubScanner = EpubScanner();
   final _photoScanner = PhotoScanner();
   final _mediaScanner = MediaScanner();
@@ -92,10 +121,14 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.queue?.removeListener(_trackChanged);
+    _player.dispose();
     super.dispose();
   }
 
   void _trackChanged() {
+    if (widget.queue?.suspended == false && _player.book != null) {
+      _player.close();
+    }
     final track = widget.queue?.current;
     // Background playback should not replace a book or photo on Home.
     if (track != null &&
@@ -128,21 +161,33 @@ class _HomePageState extends State<HomePage> {
                     onScanFolder: _scanFolder,
                   ),
                   Expanded(
-                    child: SingleChildScrollView(
-                      key: PageStorageKey(_section),
-                      padding: EdgeInsets.fromLTRB(
-                        compact ? 20 : 38,
-                        22,
-                        compact ? 20 : 38,
-                        38,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1440),
-                          child: _sectionBody(),
-                        ),
-                      ),
-                    ),
+                    child:
+                        _section == _Section.music &&
+                            widget.queue != null &&
+                            _songs.isNotEmpty
+                        ? Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1440),
+                              child: _sectionBody(),
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            key: PageStorageKey(_section),
+                            padding: EdgeInsets.fromLTRB(
+                              compact ? 20 : 38,
+                              22,
+                              compact ? 20 : 38,
+                              38,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1440,
+                                ),
+                                child: _sectionBody(),
+                              ),
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -152,6 +197,9 @@ class _HomePageState extends State<HomePage> {
       ),
       bottomNavigationBar: compact
           ? NavigationBar(
+              labelBehavior: width < 480
+                  ? NavigationDestinationLabelBehavior.onlyShowSelected
+                  : NavigationDestinationLabelBehavior.alwaysShow,
               selectedIndex: _section.index,
               onDestinationSelected: (index) =>
                   _selectNav(_Section.values[index]),
@@ -190,10 +238,22 @@ class _HomePageState extends State<HomePage> {
     if (_section == _Section.pictures && _photos.isNotEmpty) {
       return _PhotoGrid(photos: _photos, onOpen: _openPhoto);
     }
+    if (_section == _Section.audiobooks) {
+      return AudiobookView(
+        editions: _books,
+        player: _player,
+        files: _mediaFiles,
+        classify: _classify,
+        onStart: (book) {
+          _rememberSelection(
+            _ContinueItem(kind: 'audiobook', path: book.id, title: book.title),
+          );
+          _player.start(book);
+        },
+      );
+    }
     if (_section == _Section.music) {
-      final songs = _mediaFiles
-          .where((file) => file.kind == MediaKind.music)
-          .toList();
+      final songs = _songs;
       if (songs.isNotEmpty) {
         final queue = widget.queue;
         if (queue == null) {
@@ -223,6 +283,9 @@ class _HomePageState extends State<HomePage> {
       } else {
         snapshot = await _libraryStore.load();
       }
+      if (widget.queue != null) {
+        await _shelf.restore(await _libraryStore.audiobookFile());
+      }
       final readerState = await _readerStateStore.load();
       if (!mounted) return;
       _wordsByDay = readerState.wordsByDay;
@@ -246,7 +309,9 @@ class _HomePageState extends State<HomePage> {
         final file = await _libraryStore.musicFile();
         if (!mounted) return;
         await widget.queue!.restore(file);
-        if (mounted && restored != null) unawaited(_indexMusic(restored));
+        if (mounted && restored != null && Platform.isWindows) {
+          unawaited(_indexMusic(restored));
+        }
       }
     } catch (error) {
       if (mounted) {
@@ -291,7 +356,7 @@ class _HomePageState extends State<HomePage> {
     _books = snapshot.books;
     _photos = snapshot.photos;
     _mediaFiles = snapshot.mediaFiles;
-    widget.queue?.setLibrary(_mediaFiles);
+    widget.queue?.setLibrary(_songs);
     _scannedFolderPath = snapshot.folderPath;
   }
 
@@ -346,7 +411,7 @@ class _HomePageState extends State<HomePage> {
     }
     if (!mounted) return;
     var selectedBook = book;
-    if (book.wordCount == 0) {
+    if (book.format == 'epub' && book.wordCount == 0) {
       try {
         selectedBook = await _epubScanner.readBook(
           localPath,
@@ -391,6 +456,7 @@ class _HomePageState extends State<HomePage> {
         title: selectedBook.title,
         author: selectedBook.author,
         wordCount: selectedBook.wordCount,
+        format: selectedBook.format,
       ),
     );
     if (!mounted) return;
@@ -399,7 +465,15 @@ class _HomePageState extends State<HomePage> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (BuildContext _) {
+            if (selectedBook.format == "pdf") {
+              return PdfReaderPage(
+                path: localPath,
+                title: selectedBook.title,
+                source: AndroidLibrary.documentKey(selectedBook.path),
+              );
+            }
             return EpubReaderPage(
+              isMobi: selectedBook.format == "mobi",
               path: localPath,
               title: selectedBook.title,
               author: selectedBook.author,
@@ -428,7 +502,7 @@ class _HomePageState extends State<HomePage> {
     LibraryMediaFile file, {
     List<LibraryMediaFile>? from,
   }) async {
-    final playInBanner = Platform.isWindows && file.kind == MediaKind.music;
+    final playInBanner = widget.queue != null && file.kind == MediaKind.music;
     final saved = _rememberSelection(
       _ContinueItem(kind: file.kind.name, path: file.path, title: file.name),
     );
@@ -475,6 +549,10 @@ class _HomePageState extends State<HomePage> {
                 title: selected.title,
                 author: selected.author,
                 wordCount: selected.wordCount,
+                format:
+                    selected.format ??
+                    EpubScanner.formatOf(selected.path) ??
+                    'epub',
               )
             : matches.first;
         await _openBook(book);
@@ -484,8 +562,23 @@ class _HomePageState extends State<HomePage> {
           LibraryPhoto(path: selected.path, name: selected.title),
         );
         break;
+      case 'audiobook':
+        _selectNav(_Section.audiobooks);
+        final book = _shelf
+            .books(_mediaFiles)
+            .where((b) => b.id == selected.path)
+            .firstOrNull;
+        if (book != null && _player.book?.id != book.id) {
+          await _player.start(book);
+        }
+        break;
       case 'video':
       case 'music':
+        if (selected.kind == 'music' &&
+            !_songs.any((f) => f.path == selected.path)) {
+          _selectNav(_Section.audiobooks);
+          return;
+        }
         await _openMediaFile(
           LibraryMediaFile(
             path: selected.path,
@@ -508,7 +601,7 @@ class _HomePageState extends State<HomePage> {
       folderPath = Platform.isAndroid
           ? await AndroidLibrary.pickFolder(_scannedFolderPath)
           : await FilePicker.platform.getDirectoryPath(
-              dialogTitle: 'Choose a folder to scan for books, photos, videos, and music',
+              dialogTitle: 'Choose a folder to scan for books, audiobooks, photos, videos, and music',
               initialDirectory: _scannedFolderPath,
             );
     } catch (error) {
@@ -574,8 +667,11 @@ class _HomePageState extends State<HomePage> {
     final photos = <LibraryPhoto>[];
     final media = <LibraryMediaFile>[];
     for (final file in await AndroidLibrary.listFiles(folderUri)) {
-      if (EpubScanner.isEpub(file.name, file.mimeType)) {
-        final title = EpubScanner.titleFromName(file.name);
+      final format = EpubScanner.formatOf(file.name, file.mimeType);
+      if (format != null) {
+        final title = format == 'epub'
+            ? EpubScanner.titleFromName(file.name)
+            : file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
         String? temporaryPath;
         try {
           temporaryPath = await AndroidLibrary.localFile(
@@ -586,11 +682,12 @@ class _HomePageState extends State<HomePage> {
             await _epubScanner.readBook(
               temporaryPath,
               source: file.uri,
+              format: format,
               title: title,
             ),
           );
         } catch (_) {
-          books.add(EpubBook(path: file.uri, title: title));
+          books.add(EpubBook(path: file.uri, title: title, format: format));
         } finally {
           if (temporaryPath != null) {
             try {
@@ -606,7 +703,12 @@ class _HomePageState extends State<HomePage> {
         final kind = MediaScanner.kindFor(file.name);
         if (kind != null) {
           media.add(
-            LibraryMediaFile(path: file.uri, name: file.name, kind: kind),
+            LibraryMediaFile(
+              path: file.uri,
+              name: file.name,
+              kind: kind,
+              folder: file.folder,
+            ),
           );
         }
       }
@@ -623,6 +725,7 @@ class _HomePageState extends State<HomePage> {
 enum _Section {
   home('Home', Icons.home_rounded),
   books('Books', Icons.menu_book_rounded),
+  audiobooks('Audiobooks', Icons.headphones_rounded),
   pictures('Pictures', Icons.photo_library_outlined),
   music('Music', Icons.music_note_rounded);
 
@@ -638,6 +741,7 @@ class _ContinueItem {
     required this.title,
     this.author,
     this.wordCount = 0,
+    this.format,
   });
 
   final String kind;
@@ -645,12 +749,14 @@ class _ContinueItem {
   final String title;
   final String? author;
   final int wordCount;
+  final String? format;
 
   factory _ContinueItem.fromJson(Map<String, dynamic> json) => _ContinueItem(
     kind: json['kind'] as String,
     path: json['path'] as String,
     title: json['title'] as String,
     author: json['author'] as String?,
+    format: json['format'] as String?,
     wordCount: (json['wordCount'] as num?)?.toInt() ?? 0,
   );
 
@@ -660,6 +766,7 @@ class _ContinueItem {
     'title': title,
     'author': author,
     'wordCount': wordCount,
+    'format': format,
   };
 }
 
@@ -887,6 +994,7 @@ class _ContinueCard extends StatelessWidget {
       'book' => Icons.menu_book_outlined,
       'photo' => Icons.photo_outlined,
       'video' => Icons.movie_outlined,
+      'audiobook' => Icons.headphones_rounded,
       'music' => Icons.music_note_outlined,
       _ => Icons.play_circle_outline_rounded,
     };
@@ -1237,6 +1345,8 @@ class _BookList extends StatelessWidget {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
+                          if (book.format != 'epub')
+                            Text(book.format.toUpperCase()),
                           if (book.author != null) ...[
                             const SizedBox(height: 4),
                             Text(

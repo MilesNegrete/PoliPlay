@@ -106,7 +106,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
+          body: SizedBox.expand(
             child: MusicLibrary(
               files: songs,
               queue: queue,

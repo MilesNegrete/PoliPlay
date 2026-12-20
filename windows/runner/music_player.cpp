@@ -31,6 +31,7 @@ winrt::fire_and_forget ReadTags(std::string path,
     auto file = co_await winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(
         winrt::to_hstring(path));
     auto music = co_await file.Properties().GetMusicPropertiesAsync();
+    tags[Value("duration")] = Value(duration_cast<milliseconds>(music.Duration()).count());
     tags[Value("title")] = Value(winrt::to_string(music.Title()));
     tags[Value("artist")] = Value(winrt::to_string(music.Artist()));
     tags[Value("album")] = Value(winrt::to_string(music.Album()));
@@ -64,6 +65,8 @@ class MusicPlayer {
         } else {
           ApplySettings(player_, *args);
         }
+      } else if (method == "speed" && player_ && args) {
+        player_.PlaybackSession().PlaybackRate(std::get<double>(args->at(Value("speed"))));
       } else if (method == "settings" && args && player_) {
         ApplySettings(player_, *args);
       } else if (method == "stop") {

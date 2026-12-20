@@ -25,29 +25,41 @@ class LibrarySnapshot {
   factory LibrarySnapshot.fromJson(Map<String, dynamic> decoded) {
     final books = (decoded['books'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .map((item) => EpubBook(
-              path: item['path'] as String,
-              title: item['title'] as String,
-              author: item['author'] as String?,
-              wordCount: (item['wordCount'] as num?)?.toInt() ?? 0,
-            ))
+        .map(
+          (item) => EpubBook(
+            path: item['path'] as String,
+            title: item['title'] as String,
+            author: item['author'] as String?,
+            format: item['format'] ?? 'epub',
+            fields: Map<String, String>.from(item['fields'] ?? {}),
+            wordCount: (item['wordCount'] as num?)?.toInt() ?? 0,
+          ),
+        )
         .toList();
     final photos = (decoded['photos'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .map((item) => LibraryPhoto(path: item['path'] as String, name: item['name'] as String))
+        .map(
+          (item) => LibraryPhoto(
+            path: item['path'] as String,
+            name: item['name'] as String,
+          ),
+        )
         .toList();
     final mediaFiles = (decoded['mediaFiles'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .map((item) => LibraryMediaFile(
-              path: item['path'] as String,
-              name: item['name'] as String,
-              kind: MediaKind.values.byName(item['kind'] as String),
-              title: item['title'] as String?,
-              artist: item['artist'] as String?,
-              album: item['album'] as String?,
-              number: item['number'] as int? ?? 0,
-              indexed: item['indexed'] == true,
-            ))
+        .map(
+          (item) => LibraryMediaFile(
+            path: item['path'] as String,
+            name: item['name'] as String,
+            folder: item['folder'] as String?,
+            kind: MediaKind.values.byName(item['kind'] as String),
+            title: item['title'] as String?,
+            artist: item['artist'] as String?,
+            album: item['album'] as String?,
+            number: item['number'] as int? ?? 0,
+            indexed: item['indexed'] == true,
+          ),
+        )
         .toList();
 
     return LibrarySnapshot(
@@ -56,34 +68,43 @@ class LibrarySnapshot {
       photos: photos,
       mediaFiles: mediaFiles,
     );
-
   }
 
   Map<String, dynamic> toJson() => {
-      'folderPath': folderPath,
-      'books': books
-          .map((book) => {
-                'path': book.path,
-                'title': book.title,
-                'author': book.author,
-                'wordCount': book.wordCount,
-              })
-          .toList(),
-      'photos': photos
-          .map((photo) => {'path': photo.path, 'name': photo.name})
-          .toList(),
-      'mediaFiles': mediaFiles
-          .map((media) => {
-                'path': media.path,
-                'name': media.name,
-                'kind': media.kind.name,
-                if (media.indexed) ...{
-                  'indexed': true, 'title': media.title, 'artist': media.artist,
-                  'album': media.album, 'number': media.number,
-                },
-              })
-          .toList(),
-    };
+    'folderPath': folderPath,
+    'books': books
+        .map(
+          (book) => {
+            'path': book.path,
+            'title': book.title,
+            'author': book.author,
+            'format': book.format,
+            'fields': book.fields,
+            'wordCount': book.wordCount,
+          },
+        )
+        .toList(),
+    'photos': photos
+        .map((photo) => {'path': photo.path, 'name': photo.name})
+        .toList(),
+    'mediaFiles': mediaFiles
+        .map(
+          (media) => {
+            'path': media.path,
+            'name': media.name,
+            'kind': media.kind.name,
+            if (media.folder != null) 'folder': media.folder,
+            if (media.indexed) ...{
+              'indexed': true,
+              'title': media.title,
+              'artist': media.artist,
+              'album': media.album,
+              'number': media.number,
+            },
+          },
+        )
+        .toList(),
+  };
 }
 
 class AndroidLibraryIndex {
@@ -98,7 +119,9 @@ class AndroidLibraryIndex {
         for (final folder in data['folders'] as List<dynamic>)
           LibrarySnapshot.fromJson(folder as Map<String, dynamic>),
       ]),
-      _ => throw const FormatException('The saved library index has an unsupported format.'),
+      _ => throw const FormatException(
+        'The saved library index has an unsupported format.',
+      ),
     };
   }
 
@@ -107,11 +130,12 @@ class AndroidLibraryIndex {
     'folders': [for (final folder in folders) folder.toJson()],
   };
 
-  AndroidLibraryIndex replacingFolder(LibrarySnapshot scanned) => AndroidLibraryIndex([
-    for (final folder in folders)
-      if (folder.folderPath != scanned.folderPath) folder,
-    scanned,
-  ]);
+  AndroidLibraryIndex replacingFolder(LibrarySnapshot scanned) =>
+      AndroidLibraryIndex([
+        for (final folder in folders)
+          if (folder.folderPath != scanned.folderPath) folder,
+        scanned,
+      ]);
 
   AndroidLibraryIndex replacingBook(EpubBook book) => AndroidLibraryIndex([
     for (final folder in folders)
@@ -119,9 +143,18 @@ class AndroidLibraryIndex {
         folderPath: folder.folderPath,
         books: [
           for (final existing in folder.books)
-            if (AndroidLibrary.documentKey(existing.path) == AndroidLibrary.documentKey(book.path))
-              EpubBook(path: existing.path, title: book.title, author: book.author, wordCount: book.wordCount)
-            else existing,
+            if (AndroidLibrary.documentKey(existing.path) ==
+                AndroidLibrary.documentKey(book.path))
+              EpubBook(
+                path: existing.path,
+                title: book.title,
+                author: book.author,
+                fields: book.fields,
+                format: book.format,
+                wordCount: book.wordCount,
+              )
+            else
+              existing,
         ],
         photos: folder.photos,
         mediaFiles: folder.mediaFiles,
@@ -130,13 +163,23 @@ class AndroidLibraryIndex {
 
   LibrarySnapshot get library => LibrarySnapshot(
     folderPath: folders.lastOrNull?.folderPath,
-    books: _unique(folders.expand((folder) => folder.books), (book) => book.path),
-    photos: _unique(folders.expand((folder) => folder.photos), (photo) => photo.path),
-    mediaFiles: _unique(folders.expand((folder) => folder.mediaFiles), (file) => file.path),
+    books: _unique(
+      folders.expand((folder) => folder.books),
+      (book) => book.path,
+    ),
+    photos: _unique(
+      folders.expand((folder) => folder.photos),
+      (photo) => photo.path,
+    ),
+    mediaFiles: _unique(
+      folders.expand((folder) => folder.mediaFiles),
+      (file) => file.path,
+    ),
   );
 
   List<T> _unique<T>(Iterable<T> entries, String Function(T) source) => {
-    for (final entry in entries) AndroidLibrary.documentKey(source(entry)): entry,
+    for (final entry in entries)
+      AndroidLibrary.documentKey(source(entry)): entry,
   }.values.toList();
 }
 
@@ -149,22 +192,32 @@ class LibraryStore {
     late final String basePath;
 
     if (Platform.isLinux) {
-      basePath = environment['XDG_DATA_HOME'] ??
+      basePath =
+          environment['XDG_DATA_HOME'] ??
           '${environment['HOME'] ?? Directory.current.path}/.local/share';
     } else if (Platform.isMacOS) {
-      basePath = '${environment['HOME'] ?? Directory.current.path}/Library/Application Support';
+      basePath =
+          '${environment['HOME'] ?? Directory.current.path}/Library/Application Support';
     } else if (Platform.isWindows) {
-      basePath = environment['APPDATA'] ??
+      basePath =
+          environment['APPDATA'] ??
           '${environment['USERPROFILE'] ?? Directory.current.path}/AppData/Roaming';
     } else if (Platform.isAndroid) {
       basePath = (await getApplicationSupportDirectory()).path;
     } else {
-      throw UnsupportedError('Persistent library storage is not configured for this platform.');
+      throw UnsupportedError(
+        'Persistent library storage is not configured for this platform.',
+      );
     }
 
     final directory = Directory('$basePath${Platform.pathSeparator}poliplay');
     await directory.create(recursive: true);
     return File('${directory.path}${Platform.pathSeparator}library.json');
+  }
+
+  Future<File> audiobookFile() async {
+    final folder = (await _indexFile()).parent;
+    return File('${folder.path}${Platform.pathSeparator}audiobooks.json');
   }
 
   Future<File> musicFile() async {
@@ -177,19 +230,25 @@ class LibraryStore {
     if (!await file.exists()) return null;
     final data = jsonDecode(await file.readAsString());
     if (data is Map<String, dynamic>) return data;
-    throw const FormatException('The saved library index has an unsupported format.');
+    throw const FormatException(
+      'The saved library index has an unsupported format.',
+    );
   }
 
   Future<AndroidLibraryIndex> loadAndroid() async {
     final data = await _readIndex();
-    return data == null ? const AndroidLibraryIndex() : AndroidLibraryIndex.fromJson(data);
+    return data == null
+        ? const AndroidLibraryIndex()
+        : AndroidLibraryIndex.fromJson(data);
   }
 
   Future<LibrarySnapshot?> load() async {
     final data = await _readIndex();
     if (data == null) return null;
     if (data['version'] != 1) {
-      throw const FormatException('The saved library index has an unsupported format.');
+      throw const FormatException(
+        'The saved library index has an unsupported format.',
+      );
     }
     final snapshot = LibrarySnapshot.fromJson(data);
     final bookmark = data['macOSBookmark'];
@@ -206,20 +265,29 @@ class LibraryStore {
     return snapshot;
   }
 
-  Future<void> saveAndroid(AndroidLibraryIndex index) => _writeIndex(() async => index.toJson());
+  Future<void> saveAndroid(AndroidLibraryIndex index) =>
+      _writeIndex(() async => index.toJson());
 
-  Future<void> save(LibrarySnapshot snapshot) => _writeIndex(() async => {
-    'version': 1,
-    if (Platform.isMacOS && snapshot.folderPath != null)
-      'macOSBookmark': await _channel.invokeMethod<String>('bookmark', snapshot.folderPath),
-    ...snapshot.toJson(),
-  });
+  Future<void> save(LibrarySnapshot snapshot) => _writeIndex(
+    () async => {
+      'version': 1,
+      if (Platform.isMacOS && snapshot.folderPath != null)
+        'macOSBookmark': await _channel.invokeMethod<String>(
+          'bookmark',
+          snapshot.folderPath,
+        ),
+      ...snapshot.toJson(),
+    },
+  );
 
   Future<void> _writeIndex(Future<Map<String, dynamic>> Function() data) {
     final write = _writes.then((_) async {
       final file = await _indexFile();
       final temporary = File('${file.path}.tmp');
-      await temporary.writeAsString(const JsonEncoder.withIndent('  ').convert(await data()), flush: true);
+      await temporary.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(await data()),
+        flush: true,
+      );
       await temporary.rename(file.path);
     });
     _writes = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});

@@ -13,7 +13,7 @@ class AndroidLibrary {
         if (isContentUri(previousFolder)) 'initialUri': previousFolder,
       });
 
-  static Future<List<({String uri, String name, String mimeType})>> listFiles(String uri) async {
+  static Future<List<({String uri, String name, String mimeType, String? folder})>> listFiles(String uri) async {
     final result = await _channel.invokeListMethod<Map<Object?, Object?>>(
       'listFiles',
       {'uri': uri},
@@ -24,6 +24,7 @@ class AndroidLibrary {
           uri: file['uri'] as String,
           name: file['name'] as String,
           mimeType: file['mimeType'] as String,
+          folder: file['folder'] as String?,
         ),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
