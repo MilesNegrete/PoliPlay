@@ -57,3 +57,29 @@ Links are local and keep reading and listening positions independent. Moving fil
 In EPUB, MOBI and PDF readers, press Left for the previous page or Right for the next. Tap the outer 28% of either side of the page to turn it. Right-to-left EPUBs reverse the tap zones. The center stays available for normal reading gestures.
 
 On Android, Volume Up goes back and Volume Down advances while reading. Open a reader dialog or leave the reader to adjust sound normally. On iOS, tap the speaker icon to enable page turns from system volume changes for the current session. This also changes the sound level. At the minimum or maximum, pressing farther in that direction produces no change and cannot turn a page.
+
+### Highlights and comments
+
+Select text in an EPUB, MOBI or copy-enabled text PDF and use **Highlight selection** in the reader toolbar. Leave the comment empty for a plain highlight. Open **Book notes** with no selection to edit a comment, clear it while keeping the highlight, or remove the highlight. In EPUB and MOBI you can also tap a highlight.
+
+Each edition has a Markdown file under the app’s documents directory in `PoliPlay/Notes`. Book notes shows the full path. You can edit comments between the Markdown markers and add your own sections outside the marked passages. Keep the HTML comment markers intact. Reopen Book notes to reload external edits. The reader checks for changes before saving and rebuilds the edition’s entries in `notes.sqlite` from Markdown when opened.
+
+### Editing Markdown while reading
+
+Use **Toggle Markdown editor** in the EPUB, MOBI or PDF toolbar. Drag the divider to resize the panes. Below 720 logical pixels, the editor replaces the book view until you choose **Back to book**. Closing and reopening the pane within the same reading session restores the editor cursor, scroll position and split width.
+
+Edits save after 600 ms of inactivity and when you close the pane. If the file changes on disk, the editor keeps your draft open. Copy any changes you want to keep before choosing **Reload from disk** and confirming **Discard and reload**.
+
+### Notes library
+
+Open **Notes** in the sidebar or bottom navigation to see book notebooks and standalone notes, most recently edited first. Select a book notebook to edit the same Markdown file used in the reader. Choose **New note** to create a separate notebook without opening a book. The first Markdown heading provides the title. Use **Refresh notes** after editing files outside PoliPlay.
+
+On macOS and Windows, use the folder icon beside a note or in its editor to select its Markdown file in Finder or File Explorer. The folder icon beside **Refresh notes** opens the entire Notes folder.
+
+### Linked quotes and templates
+
+Choose **Blank note** or **Cornell Notes** when creating a note. In an existing editor, **Templates** inserts a new section at the cursor, after any selected text. Cornell Notes includes cues or questions, main notes and a summary.
+
+To quote a passage, place the cursor in the book’s Markdown editor, select text in the reader, then choose **Highlight selection** → **Insert linked quote**. You can also insert a quote from an existing highlight. If the editor is closed it opens automatically. Insertions inside a managed highlight move to the end of that block to keep its markers intact.
+
+Tap the bracketed chapter or page label in the editor, or choose a passage from **Linked quotes**. PoliPlay checks the edition and selected text before navigating. The link uses a fingerprint of the library source and document positions. Moving or renaming the source may prevent the Notes library from locating it. The blockquote remains readable in any Markdown editor.

@@ -45,6 +45,11 @@ class _ReaderControlsState extends State<ReaderControls>
 
   KeyEventResult handleKey(KeyEvent event) {
     if (!active || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorWidgetOfExactType<EditableText>() != null ||
+        focus?.widget is EditableText) {
+      return KeyEventResult.ignored;
+    }
     final keys = HardwareKeyboard.instance;
     if (keys.isAltPressed ||
         keys.isControlPressed ||

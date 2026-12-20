@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/epub_scanner.dart';
 import 'package:poliplay/library_store.dart';
 import 'package:poliplay/main.dart';
+import 'package:poliplay/notes_library.dart';
 import 'package:poliplay/media_scanner.dart';
 import 'package:poliplay/photo_scanner.dart';
 import 'package:poliplay/reader_state_store.dart';
@@ -25,6 +26,11 @@ class _Library extends LibraryStore {
   );
 }
 
+class _Notes extends NotesStore {
+  @override
+  Future<List<NoteEntry>> load() async => [];
+}
+
 class _Reader extends ReaderStateStore {
   @override
   Future<SavedReaderState> load() async => const SavedReaderState(
@@ -44,7 +50,11 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
-          home: HomePage(libraryStore: _Library(), readerStateStore: _Reader()),
+          home: HomePage(
+            notesStore: _Notes(),
+            libraryStore: _Library(),
+            readerStateStore: _Reader(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -57,6 +67,7 @@ void main() {
       expect(find.text('Movies watched'), findsNothing);
       for (final section in {
         'Books': 'A novel',
+        'Notes': 'Your notes',
         'Audiobooks': 'Recording',
         'Pictures': 'Lake',
         'Music': 'Song',
@@ -72,6 +83,7 @@ void main() {
           'Lake',
           'Song',
           'Your home',
+          'Your notes',
           'Clip',
         ]) {
           expect(

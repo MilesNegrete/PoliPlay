@@ -5,8 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:galley/galley.dart' as galley;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'book_notes.dart';
+import 'linked_quote.dart';
+import 'note_controls.dart';
 import 'reader_state_store.dart';
 import 'reader_controls.dart';
+import 'reader_selection.dart';
+import 'reader_progress.dart';
 import 'mobi_reader.dart';
 
 const _lightReaderBackground = Color(0xFFF2EEE5);
@@ -137,11 +142,15 @@ class EpubReaderPage extends StatefulWidget {
     required this.title,
     this.wordCount = 0,
     this.isMobi = false,
+    this.source,
+    this.quote,
     this.author,
   });
 
   final String path;
   final bool isMobi;
+  final String? source;
+  final LinkedQuote? quote;
   final String title;
   final int wordCount;
   final String? author;
@@ -150,7 +159,64 @@ class EpubReaderPage extends StatefulWidget {
   State<EpubReaderPage> createState() => _EpubReaderPageState();
 }
 
-class _EpubReaderPageState extends State<EpubReaderPage> {
+class _EpubReaderPageState extends State<EpubReaderPage>
+    with NoteControls<EpubReaderPage> {
+  @override
+  String get quoteSource => widget.source ?? widget.path;
+  @override
+  LinkedQuote? get initialQuote => widget.quote;
+  @override
+  String quoteLabel(BookNote note) {
+    final spine = note.anchor['start']['spine'] as int;
+    final chapter = _controller.value.chapter;
+    if (chapter?.spineIndex == spine &&
+        chapter?.tocEntry?.label.isNotEmpty == true) {
+      return chapter!.tocEntry!.label;
+    }
+    return 'Chapter ${spine + 1}';
+  }
+
+  @override
+  Future<void> locateQuote(LinkedQuote quote) async {
+    final r = quote.ranges.single;
+    if (r.length != 5) throw const FormatException();
+    final start = galley.DocumentPosition(r[0], r[1], r[2]);
+    final end = galley.DocumentPosition(r[0], r[3], r[4]);
+    if (start >= end ||
+        !quote.matches(await _controller.textBetween(start, end))) {
+      throw const FormatException();
+    }
+    if (!mounted) return;
+    await _navigateWithoutReadingCredit(() => _controller.goTo(start));
+    if (mounted) _controller.select(start, end);
+  }
+
+  @override
+  void applyHighlights(List<BookNote> notes) {
+    final marks = <galley.Highlight>[];
+    for (final n in notes) {
+      try {
+        marks.add(
+          galley.Highlight(
+            id: n.id,
+            start: galley.DocumentPosition.fromJson(n.anchor['start']),
+            end: galley.DocumentPosition.fromJson(n.anchor['end']),
+            style: const galley.HighlightStyle.background(0x70FFC107),
+          ),
+        );
+      } catch (_) {
+        noteMessage('A saved passage could not be located.');
+      }
+    }
+    _controller.highlights = marks;
+  }
+
+  void _loadNotes() {
+    _controller.clearSelection();
+    _controller.highlights = [];
+    unawaited(loadNotes(Future.value(_book!.contentFingerprint), widget.title));
+  }
+
   late galley.GalleyController _controller;
   FileStat? _fileStat;
   final _stateStore = ReaderStateStore();
@@ -190,6 +256,7 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
         _appearance = cached.appearance;
         _lastReadingProgress = _controller.value.progress;
         _eventSubscription = _controller.events.listen(_handleReaderEvent);
+        _loadNotes();
         setState(() => _isOpening = false);
         return;
       }
@@ -221,6 +288,7 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
         }
       }
       await _controller.open(book, at: resumePosition);
+      if (mounted) _loadNotes();
       _lastReadingProgress ??= _controller.value.progress;
       if (mounted) setState(() => _isOpening = false);
     } catch (error) {
@@ -238,6 +306,12 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
       case galley.PositionSettled(:final position, :final progress):
         _recordReadingProgress(event.origin, progress);
         _schedulePositionSave(position, progress);
+        break;
+      case galley.HighlightTapped(:final ids):
+        final note = notebook?.notes
+            .where((n) => ids.contains(n.id))
+            .firstOrNull;
+        if (note != null) unawaited(editNote(note));
         break;
       case galley.InternalLinkTapped(:final target):
         unawaited(
@@ -268,6 +342,27 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
       }
     }
     _lastReadingProgress = progress;
+  }
+
+  bool _seeking = false;
+
+  Future<void> _seek(double fraction) async {
+    if (_seeking) return;
+    setState(() => _seeking = true);
+    try {
+      final target = await progressTarget(_controller, fraction);
+      if (!mounted || target == null) return;
+      _controller.clearSelection();
+      await _navigateWithoutReadingCredit(() => _controller.goTo(target));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not jump to this position. $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _seeking = false);
+    }
   }
 
   Future<void> _navigateWithoutReadingCredit(
@@ -507,6 +602,23 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
           ],
         ),
         actions: [
+          ValueListenableBuilder<galley.ReaderSelection?>(
+            valueListenable: _controller.selection,
+            builder: (_, selection, _) => notesButton(
+              highlight: selection == null || selection.text.trim().isEmpty
+                  ? null
+                  : () {
+                      _controller.clearSelection();
+                      editNote(
+                        BookNote({
+                          'start': selection.start.toJson(),
+                          'end': selection.end.toJson(),
+                        }, selection.text),
+                      );
+                    },
+            ),
+          ),
+          markdownButton(),
           const ReaderVolumeButton(),
           IconButton(
             tooltip: 'Reader settings',
@@ -520,120 +632,130 @@ class _EpubReaderPageState extends State<EpubReaderPage> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ValueListenableBuilder<galley.ReaderState>(
-              valueListenable: _controller,
-              builder: (context, state, _) {
-                final readerError =
-                    _error ??
-                    (state.status is galley.ReaderFailed
-                        ? (state.status as galley.ReaderFailed).error.toString()
-                        : null);
-                if (readerError != null) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        'Could not open this book.\n$readerError',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  );
-                }
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    galley.GalleyReader(
-                      edgeTaps: const galley.EdgeTapZones(
-                        fraction: edgeFraction,
-                      ),
-                      controller: _controller,
-                      turnDuration: const Duration(milliseconds: 140),
-                    ),
-                    if (_isOpening || state.status is galley.ReaderOpening)
-                      ColoredBox(
-                        color: _appearance.isDark
-                            ? _darkReaderBackground
-                            : _lightReaderBackground,
-                        child: const Center(child: CircularProgressIndicator()),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-          if (_error == null &&
-              _controller.value.status is! galley.ReaderFailed)
-            SafeArea(
-              top: false,
+      body: withMarkdown(
+        Column(
+          children: [
+            Expanded(
               child: ValueListenableBuilder<galley.ReaderState>(
                 valueListenable: _controller,
-                builder: (context, state, _) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LinearProgressIndicator(
-                      value: state.progress.clamp(0.0, 1.0).toDouble(),
-                      minHeight: 2,
-                      backgroundColor: _appearance.isDark
-                          ? const Color(0xFF33383B)
-                          : const Color(0xFFE2DED5),
-                      color: _appearance.isDark
-                          ? const Color(0xFFB9EF6A)
-                          : const Color(0xFF617E3E),
-                    ),
-                    Container(
-                      height: 58,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      decoration: BoxDecoration(
-                        color: _appearance.isDark
-                            ? _darkReaderBackground
-                            : _lightReaderBackground,
-                        border: Border(
-                          top: BorderSide(
-                            color: _appearance.isDark
-                                ? const Color(0xFF34383A)
-                                : const Color(0xFFE2DED5),
-                          ),
+                builder: (context, state, _) {
+                  final readerError =
+                      _error ??
+                      (state.status is galley.ReaderFailed
+                          ? (state.status as galley.ReaderFailed).error
+                                .toString()
+                          : null);
+                  if (readerError != null) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'Could not open this book.\n$readerError',
+                          textAlign: TextAlign.center,
                         ),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            tooltip: 'Previous page',
-                            onPressed: _book == null || _isOpening
-                                ? null
-                                : () => _controller.previous(),
-                            icon: const Icon(Icons.chevron_left_rounded),
-                          ),
-                          Text(
-                            state.page == null
-                                ? 'Opening…'
-                                : '${state.page} / ${state.pageIsEstimate ? '~' : ''}${state.estimatedTotalPages}  ·  ${(state.progress * 100).round()}%',
-                            style: TextStyle(
-                              color: _appearance.isDark
-                                  ? const Color(0xFFB7B8B5)
-                                  : const Color(0xFF77736B),
-                              fontSize: 12,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Next page',
-                            onPressed: _book == null || _isOpening
-                                ? null
-                                : () => _controller.next(),
-                            icon: const Icon(Icons.chevron_right_rounded),
-                          ),
-                        ],
+                    );
+                  }
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      galley.GalleyReader(
+                        edgeTaps: const galley.EdgeTapZones(
+                          fraction: edgeFraction,
+                        ),
+                        controller: _controller,
+                        turnDuration: const Duration(milliseconds: 140),
                       ),
-                    ),
-                  ],
-                ),
+                      ReaderMouseSelection(
+                        positionAt: _controller.positionAt,
+                        select: _controller.select,
+                      ),
+                      if (_isOpening || state.status is galley.ReaderOpening)
+                        ColoredBox(
+                          color: _appearance.isDark
+                              ? _darkReaderBackground
+                              : _lightReaderBackground,
+                          child: const Center(
+                            child: CircularProgressIndicator(),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
-        ],
+            if (_error == null &&
+                _controller.value.status is! galley.ReaderFailed)
+              SafeArea(
+                top: false,
+                child: ValueListenableBuilder<galley.ReaderState>(
+                  valueListenable: _controller,
+                  builder: (context, state, _) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReaderProgress(
+                        progress: state.progress,
+                        dark: _appearance.isDark,
+                        onSeek:
+                            !_isOpening &&
+                                state.status is galley.ReaderReady &&
+                                state.estimatedTotalPages > 1 &&
+                                !_seeking
+                            ? _seek
+                            : null,
+                      ),
+                      Container(
+                        height: 58,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        decoration: BoxDecoration(
+                          color: _appearance.isDark
+                              ? _darkReaderBackground
+                              : _lightReaderBackground,
+                          border: Border(
+                            top: BorderSide(
+                              color: _appearance.isDark
+                                  ? const Color(0xFF34383A)
+                                  : const Color(0xFFE2DED5),
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            IconButton(
+                              tooltip: 'Previous page',
+                              onPressed: _book == null || _isOpening
+                                  ? null
+                                  : () => _controller.previous(),
+                              icon: const Icon(Icons.chevron_left_rounded),
+                            ),
+                            Text(
+                              state.page == null
+                                  ? 'Opening…'
+                                  : '${state.page} / ${state.pageIsEstimate ? '~' : ''}${state.estimatedTotalPages}  ·  ${(state.progress * 100).round()}%',
+                              style: TextStyle(
+                                color: _appearance.isDark
+                                    ? const Color(0xFFB7B8B5)
+                                    : const Color(0xFF77736B),
+                                fontSize: 12,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Next page',
+                              onPressed: _book == null || _isOpening
+                                  ? null
+                                  : () => _controller.next(),
+                              icon: const Icon(Icons.chevron_right_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     ),
   );

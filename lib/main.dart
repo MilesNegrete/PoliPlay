@@ -17,6 +17,8 @@ import 'music_player_page.dart';
 import 'music_queue.dart';
 import 'music_library.dart';
 import 'reader_state_store.dart';
+import 'notes_library.dart';
+import 'linked_quote.dart';
 
 void main() => runApp(const PoliPlayApp());
 
@@ -55,10 +57,12 @@ class HomePage extends StatefulWidget {
     this.queue,
     this.libraryStore,
     this.readerStateStore,
+    this.notesStore = const NotesStore(),
   });
 
   final LibraryStore? libraryStore;
   final ReaderStateStore? readerStateStore;
+  final NotesStore notesStore;
 
   final MusicQueue? queue;
 
@@ -219,6 +223,9 @@ class _HomePageState extends State<HomePage> {
   void _selectNav(_Section section) => setState(() => _section = section);
 
   Widget _sectionBody() {
+    if (_section == _Section.notes) {
+      return NotesLibrary(store: widget.notesStore, onQuote: _openQuote);
+    }
     if (_section == _Section.home) {
       return _HomeDashboard(
         wordsRead: _wordsReadForPeriod,
@@ -397,14 +404,39 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {}
   }
 
-  Future<void> _openBook(EpubBook book) async {
+  Future<void> _openQuote(LinkedQuote quote) async {
+    final book = _books
+        .where(
+          (b) =>
+              LinkedQuote.sourceKey(AndroidLibrary.documentKey(b.path)) ==
+              quote.source,
+        )
+        .firstOrNull;
+    if (book == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text(missingEdition)));
+      return;
+    }
+    await _openBook(book, quote: quote);
+  }
+
+  Future<void> _openBook(EpubBook book, {LinkedQuote? quote}) async {
     final String localPath;
     try {
       localPath = await AndroidLibrary.localFile(book.path);
+      if (quote != null && !await File(localPath).exists()) {
+        throw const FileSystemException(missingEdition);
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open this book: $error')),
+          SnackBar(
+            content: Text(
+              quote == null
+                  ? 'Could not open this book: $error'
+                  : missingEdition,
+            ),
+          ),
         );
       }
       return;
@@ -467,12 +499,15 @@ class _HomePageState extends State<HomePage> {
           builder: (BuildContext _) {
             if (selectedBook.format == "pdf") {
               return PdfReaderPage(
+                quote: quote,
                 path: localPath,
                 title: selectedBook.title,
                 source: AndroidLibrary.documentKey(selectedBook.path),
               );
             }
             return EpubReaderPage(
+              source: AndroidLibrary.documentKey(selectedBook.path),
+              quote: quote,
               isMobi: selectedBook.format == "mobi",
               path: localPath,
               title: selectedBook.title,
@@ -725,6 +760,7 @@ class _HomePageState extends State<HomePage> {
 enum _Section {
   home('Home', Icons.home_rounded),
   books('Books', Icons.menu_book_rounded),
+  notes('Notes', Icons.edit_note_rounded),
   audiobooks('Audiobooks', Icons.headphones_rounded),
   pictures('Pictures', Icons.photo_library_outlined),
   music('Music', Icons.music_note_rounded);

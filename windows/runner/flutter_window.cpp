@@ -1,6 +1,12 @@
 #include "flutter_window.h"
 #include "music_player.h"
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <winrt/base.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -27,6 +33,47 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegisterMusicPlayer(flutter_controller_->engine()->messenger(), GetHandle());
+  using Value = flutter::EncodableValue;
+  flutter::MethodChannel<Value> library(
+      flutter_controller_->engine()->messenger(), "poliplay/library",
+      &flutter::StandardMethodCodec::GetInstance());
+  library.SetMethodCallHandler(
+      [](const flutter::MethodCall<Value>& call,
+         std::unique_ptr<flutter::MethodResult<Value>> result) {
+        const auto& method = call.method_name();
+        if (method != "revealNote" && method != "openNotesFolder") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* path = call.arguments()
+                               ? std::get_if<std::string>(call.arguments())
+                               : nullptr;
+        if (!path || path->empty()) {
+          result->Error("missing_path", "Missing notes path");
+          return;
+        }
+        const auto target = winrt::to_hstring(*path);
+        if (method == "openNotesFolder") {
+          if (reinterpret_cast<INT_PTR>(ShellExecuteW(
+                  nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOW)) <= 32) {
+            result->Error("folder_access", "Could not open notes folder");
+            return;
+          }
+        } else {
+          PIDLIST_ABSOLUTE item = nullptr;
+          HRESULT hr = SHParseDisplayName(target.c_str(), nullptr, &item, 0, nullptr);
+          if (SUCCEEDED(hr)) {
+            // With zero children the shell selects the item in its parent.
+            hr = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+            CoTaskMemFree(item);
+          }
+          if (FAILED(hr)) {
+            result->Error("folder_access", "Could not select note in File Explorer");
+            return;
+          }
+        }
+        result->Success();
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

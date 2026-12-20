@@ -1,3 +1,11 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+
+import 'book_notes.dart';
+import 'linked_quote.dart';
+import 'note_controls.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
@@ -10,13 +18,113 @@ class PdfReaderPage extends StatefulWidget {
     required this.path,
     required this.title,
     required this.source,
+    this.quote,
   });
   final String path, title, source;
+  final LinkedQuote? quote;
   @override
   State<PdfReaderPage> createState() => _PdfReaderPageState();
 }
 
-class _PdfReaderPageState extends State<PdfReaderPage> {
+class _PdfReaderPageState extends State<PdfReaderPage>
+    with NoteControls<PdfReaderPage> {
+  bool selecting = false;
+  final _marks = <int, List<PdfRect>>{};
+
+  @override
+  String get quoteSource => widget.source;
+  @override
+  LinkedQuote? get initialQuote => widget.quote;
+  @override
+  bool get readyForQuote => total > 0 && controller.isReady;
+  @override
+  String quoteLabel(BookNote note) =>
+      'Page ${note.anchor['pages'].first['page']}';
+
+  @override
+  Future<void> locateQuote(LinkedQuote quote) async {
+    final parts = <PdfPageTextRange>[];
+    for (final r in quote.ranges) {
+      if (r.length != 3 ||
+          r[0] < 1 ||
+          r[0] > total ||
+          r[1] >= r[2] ||
+          (parts.isNotEmpty && r[0] <= parts.last.pageNumber)) {
+        throw const FormatException();
+      }
+      final text = await controller.pages[r[0] - 1].loadStructuredText(
+        ensureLoaded: true,
+      );
+      if (!mounted) return;
+      parts.add(PdfPageTextRange(pageText: text, start: r[1], end: r[2]));
+    }
+    if (!quote.matches(parts.map((r) => r.text).join('\n'))) {
+      throw const FormatException();
+    }
+    final first = parts.first, last = parts.last;
+    await controller.goToRectInsidePage(
+      pageNumber: first.pageNumber,
+      rect: first.pageText.charRects[first.start],
+    );
+    if (!mounted) return;
+    await controller.textSelectionDelegate.setTextSelectionPointRange(
+      PdfTextSelectionRange.fromPoints(
+        PdfTextSelectionPoint(first.pageText, first.start),
+        PdfTextSelectionPoint(last.pageText, last.end - 1),
+      ),
+    );
+  }
+
+  @override
+  void applyHighlights(List<BookNote> notes) {
+    _marks.clear();
+    for (final note in notes) {
+      try {
+        for (final range in note.anchor['pages']) {
+          for (final box in range['boxes']) {
+            final coords = (box as List)
+                .cast<num>()
+                .map((n) => n.toDouble())
+                .toList();
+            (_marks[range['page'] as int] ??= []).add(
+              PdfRect(coords[0], coords[1], coords[2], coords[3]),
+            );
+          }
+        }
+      } catch (_) {
+        noteMessage('A saved PDF passage could not be located.');
+      }
+    }
+    if (controller.isReady) controller.invalidate();
+  }
+
+  Future<void> _highlight() async {
+    final selection = controller.textSelectionDelegate;
+    if (!selection.isCopyAllowed) return;
+    final ranges = await selection.getSelectedTextRanges();
+    if (!mounted || ranges.isEmpty) return;
+    final anchor = {
+      'pages': [
+        for (final r in ranges)
+          {
+            'page': r.pageNumber,
+            'start': r.start,
+            'end': r.end,
+            'boxes': [
+              for (final b in r.enumerateFragmentBoundingRects().map(
+                (f) => f.bounds,
+              ))
+                [b.left, b.top, b.right, b.bottom],
+            ],
+          },
+      ],
+    };
+    await selection.clearTextSelection();
+    if (mounted) {
+      await editNote(BookNote(anchor, ranges.map((r) => r.text).join('\n')));
+    }
+  }
+
   final controller = PdfViewerController();
   final store = ReaderStateStore();
   String get keyName => 'pdf:${widget.source}';
@@ -25,6 +133,13 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
   @override
   void initState() {
     super.initState();
+    loadNotes(
+      sha256
+          .bind(File(widget.path).openRead())
+          .first
+          .then((hash) => 'pdf:$hash'),
+      widget.title,
+    );
     _open();
   }
 
@@ -47,6 +162,25 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
         controller: controller,
         initialPageNumber: page,
         params: PdfViewerParams(
+          textSelectionParams: PdfTextSelectionParams(
+            onTextSelectionChange: (s) {
+              final active = s.hasSelectedText && s.isCopyAllowed;
+              if (mounted && selecting != active) {
+                setState(() => selecting = active);
+              }
+            },
+          ),
+          pagePaintCallbacks: [
+            (canvas, rect, page) {
+              final paint = Paint()..color = const Color(0x70FFC107);
+              for (final box in _marks[page.pageNumber] ?? const <PdfRect>[]) {
+                canvas.drawRect(
+                  box.toRectInDocument(page: page, pageRect: rect),
+                  paint,
+                );
+              }
+            },
+          ],
           onGeneralTap: (_, c, details) {
             if (details.type != PdfViewerGeneralTapType.tap ||
                 details.tapOn == PdfViewerPart.selectedText) {
@@ -72,6 +206,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
               total = doc.pages.length;
               page = c.pageNumber ?? page;
             });
+            followInitialQuote();
           },
           onPageChanged: (n) {
             if (!mounted || n == null || !controller.isReady) return;
@@ -98,6 +233,8 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
       appBar: AppBar(
         title: Text(widget.title, overflow: TextOverflow.ellipsis),
         actions: [
+          notesButton(highlight: selecting ? _highlight : null),
+          markdownButton(),
           const ReaderVolumeButton(),
           IconButton(
             tooltip: 'Zoom out',
@@ -111,42 +248,49 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
           ),
         ],
       ),
-      body: viewer ?? const Center(child: CircularProgressIndicator()),
-      bottomNavigationBar: total == 0
-          ? null
-          : SafeArea(
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Previous page',
-                    onPressed: page > 1
-                        ? () => controller.goToPage(pageNumber: page - 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Expanded(
-                    child: Slider(
-                      min: 1,
-                      max: total.toDouble(),
-                      value: page.clamp(1, total).toDouble(),
-                      onChanged: total > 1
-                          ? (v) => setState(() => page = v.round())
-                          : null,
-                      onChangeEnd: (v) =>
-                          controller.goToPage(pageNumber: v.round()),
-                    ),
-                  ),
-                  Text('$page / $total'),
-                  IconButton(
-                    tooltip: 'Next page',
-                    onPressed: page < total
-                        ? () => controller.goToPage(pageNumber: page + 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
+      body: withMarkdown(
+        Column(
+          children: [
+            Expanded(
+              child: viewer ?? const Center(child: CircularProgressIndicator()),
             ),
+            if (total > 0)
+              SafeArea(
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Previous page',
+                      onPressed: page > 1
+                          ? () => controller.goToPage(pageNumber: page - 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    Expanded(
+                      child: Slider(
+                        min: 1,
+                        max: total.toDouble(),
+                        value: page.clamp(1, total).toDouble(),
+                        onChanged: total > 1
+                            ? (v) => setState(() => page = v.round())
+                            : null,
+                        onChangeEnd: (v) =>
+                            controller.goToPage(pageNumber: v.round()),
+                      ),
+                    ),
+                    Text('$page / $total'),
+                    IconButton(
+                      tooltip: 'Next page',
+                      onPressed: page < total
+                          ? () => controller.goToPage(pageNumber: page + 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     ),
   );
 }

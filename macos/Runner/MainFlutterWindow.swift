@@ -37,6 +37,15 @@ class MainFlutterWindow: NSWindow {
       }
       do {
         switch call.method {
+        case "revealNote":
+          NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: argument)])
+          result(nil)
+        case "openNotesFolder":
+          if NSWorkspace.shared.open(URL(fileURLWithPath: argument, isDirectory: true)) {
+            result(nil)
+          } else {
+            throw CocoaError(.fileReadUnknown)
+          }
         case "bookmark":
           let folder = URL(fileURLWithPath: argument, isDirectory: true)
           let data = try folder.bookmarkData(
