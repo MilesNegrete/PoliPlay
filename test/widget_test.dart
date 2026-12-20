@@ -113,6 +113,12 @@ void main() {
       );
       expect(calls.single.method, 'open');
       expect(calls.single.arguments['path'], track.path);
+      await MusicPlayerPage.pauseForVideo();
+      await tester.pump();
+      expect(calls.last.method, 'pause');
+      expect(queue.current, track);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pump();
       await tester.tap(find.byTooltip('Pause'));
       await tester.pump();
       await tester.tap(find.byTooltip('Play'));
@@ -257,6 +263,8 @@ void main() {
             .where((name) => name != 'state' && name != 'settings'),
         [
           'open',
+          'pause',
+          'play',
           'pause',
           'play',
           'seek',

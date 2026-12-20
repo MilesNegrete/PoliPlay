@@ -63,6 +63,10 @@ class MusicPlayerPage extends StatefulWidget {
     : track = queue.current!,
       super(key: ValueKey(queue.current!.path));
 
+  static Future<void> pauseForVideo() async {
+    await _MusicPlayerPageState._owner?._command('pause');
+  }
+
   final MusicQueue? queue;
   final LibraryMediaFile track;
 

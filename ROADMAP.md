@@ -2,7 +2,7 @@
 
 PoliPlay brings Books, Audiobooks, Music, Video and Photos together. Local files work offline. A home server is optional.
 
-The Flutter app reads EPUBs, displays photos, indexes local music and video, and plays music on Windows and Android. The repository includes Android, Linux, macOS, and Windows runners.
+The Flutter app reads EPUBs, displays photos, indexes local music and plays video, and plays music on Windows and Android. The repository includes Android, Linux, macOS, and Windows runners.
 
 ## Foundation
 
@@ -17,7 +17,7 @@ The Flutter app reads EPUBs, displays photos, indexes local music and video, and
 5. **Audiobooks.** Give recordings a separate library and playback state. Support M4B chapters and ordered multi-file books. Show whole-book and chapter progress together, speed-adjusted time remaining, chapter navigation, configurable skips, speed, sleep timer and automatic resume. Allow manual correction of classification and file order.
 6. **Match books.** Scan accessible EPUB, MOBI and PDF metadata. Rank candidates by identifiers, title, author, language, series and edition. Ask before linking. Offer rejection, deferral, manual linking and unlinking. Remember rejected pairs and flag abridgments or translations.
 7. **Book notes and audio clips.** Deliver the Markdown notebook in stages 7a–7d below. Keep bookmarks and audio clips available independently. Let listeners mark a start and end, preview and adjust the interval, then save a reference to the original recording. Show corresponding text only when a reliable mapping exists.
-8. **Video.** Add fullscreen playback, seeking, subtitles, audio tracks, speed and Continue Watching. Pause music and retain its queue. Save video progress on pause, exit, backgrounding and every ten seconds during playback. Release inactive decoders.
+8. **Video.** Implemented local playback with fullscreen, seeking, embedded subtitles, audio track selection, speed controls and Continue Watching. Opening video pauses music and preserves the queue. Progress saves every ten seconds during playback and on pause, exit and backgrounding. Closing the player releases its decoder. Device validation remains for codecs, track switching and lifecycle events.
 
 ## Phase 7 — Reading and note-taking
 
@@ -41,3 +41,65 @@ The Flutter app reads EPUBs, displays photos, indexes local music and video, and
 ## First continuity acceptance test
 
 Link an ebook and recording, start listening from a selected passage, stop mid-chapter and reopen the ebook. Verify that the matching passage is visible after a font change. Repeat offline with local files, with a missing chapter and with an unrelated recording. Confirm that uncertain matches never overwrite a saved position and that unlinking preserves annotations.
+
+## Post-release features
+
+### Reading and knowledge management
+
+- **Live Markdown rendering.** Update formatting as the user types, keeping the cursor and selection in place.
+- **Obsidian vault linking.** Let users choose a folder inside an existing Obsidian vault. Save standalone notes and media notebooks directly there as Markdown files. Both apps edit the same files. Detect conflicting edits before saving and preserve passage links.
+- **Backlinks.** Connect notes and media with `[[WikiLinks]]` and show incoming references.
+- **Highlight colors.** Let readers assign colors and labels such as Question or Research to passages.
+- **Flashcards.** Turn highlights into cards for spaced repetition and link each card to its source.
+- **Dictionary integration.** Look up selected words and save them to a personal vocabulary list.
+- **Reading journal.** Organize reading sessions, highlights and reflections by date.
+
+### Media organization
+
+- **Smart shelves.** Populate shelves automatically using rules such as genre, progress or date added.
+- **Universal search.** Search media metadata, book text, notes and highlights together. Open a result at the matching passage.
+- **Custom cover art.** Replace book covers, movie posters, album artwork and thumbnails.
+- **Metadata fetching.** Look up missing descriptions, creators, genres and artwork in online databases.
+- **Custom tags.** Assign multiple searchable tags to items across media types.
+- **Duplicate detection.** Flag possible duplicate files and alternate editions for review.
+- **Cross-media collections.** Group related items such as a book, its film adaptation, the soundtrack and a notebook.
+- **Library cleanup.** Find missing files, broken links and incomplete metadata.
+
+### Playback and entertainment
+
+- **Sleep timer.** Stop playback after a set duration or at the end of a chapter.
+- **Video annotations.** Attach Markdown notes to timestamps and jump back to the scene.
+- **Audio annotations.** Bookmark and annotate moments in audiobooks and songs.
+- **Picture-in-picture.** Keep video visible while browsing the library.
+- **Synchronized lyrics.** Follow lyrics in time with music playback.
+- **Text-to-speech.** Read ebooks aloud without a separate audiobook recording.
+- **Custom equalizer.** Save sound profiles for music, dialogue and narration.
+- **Ambient reading.** Play background music or environmental sounds while reading.
+- **Photo memories.** Create slideshows from dates, folders or albums.
+
+### Personalization and productivity
+
+- **Themes.** Let users choose an app-wide theme and remember their preference across sessions.
+- **Customizable dashboard.** Rearrange widgets and choose which statistics appear on Home.
+- **Reading goals.** Set targets for books, words, pages or reading time.
+- **Media statistics.** Explore reading, listening and viewing habits over time.
+- **Year in review.** Summarize personal media activity and milestones each year.
+- **Focus mode.** Hide navigation and playback controls to reduce distractions.
+- **Custom keyboard shortcuts.** Remap common actions.
+- **Multiple profiles.** Keep each person's library, preferences, progress and notes separate.
+
+### Privacy and ownership
+
+- **Local network synchronization.** Sync devices over the local network without a cloud account.
+- **Encrypted backups.** Back up and restore notes, metadata, preferences and reading history.
+- **Portable library.** Store the library database and settings alongside media on an external drive.
+- **Automatic folder monitoring.** Detect added, renamed and removed files and preserve links when files move.
+- **Plugin support.** Allow community-developed extensions and integrations.
+
+### Cross-media experiences
+
+- **Study mode.** Bring an ebook, narration, a Markdown notebook and flashcards into one workspace.
+- **Universal annotations.** Give every media item a notebook. Reference book passages, scenes and audio timestamps in the same note and surface the connection from each source.
+- **Media universes.** Connect collections around a subject, fictional world, historical event or research project.
+- **Personal research assistant.** Offer an optional local-first AI assistant that answers questions about the library and cites exact passages or timestamps.
+- **Personal media timeline.** Show reading, viewing, listening, photography and writing activity in chronological order.

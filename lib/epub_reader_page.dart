@@ -168,11 +168,6 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   @override
   String quoteLabel(BookNote note) {
     final spine = note.anchor['start']['spine'] as int;
-    final chapter = _controller.value.chapter;
-    if (chapter?.spineIndex == spine &&
-        chapter?.tocEntry?.label.isNotEmpty == true) {
-      return chapter!.tocEntry!.label;
-    }
     return 'Chapter ${spine + 1}';
   }
 

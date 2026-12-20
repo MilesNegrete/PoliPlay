@@ -13,6 +13,7 @@ Map<String, String> packageFields(XmlDocument doc) {
       'identifier' || 'ISBN' || 'isbn' => 'identifier',
       'language' || 'Lang' => 'language',
       'belongs-to-collection' || 'calibre:series' || 'series' => 'series',
+      'calibre:series_index' || 'group-position' => 'seriesIndex',
       'edition' || 'calibre:edition' => 'edition',
       'title' => 'title',
       'creator' => 'author',

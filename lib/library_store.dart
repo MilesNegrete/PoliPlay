@@ -215,6 +215,16 @@ class LibraryStore {
     return File('${directory.path}${Platform.pathSeparator}library.json');
   }
 
+  Future<File> organizationFile() async {
+    final folder = (await _indexFile()).parent;
+    return File('${folder.path}${Platform.pathSeparator}organization.json');
+  }
+
+  Future<File> videoFile() async {
+    final folder = (await _indexFile()).parent;
+    return File('${folder.path}${Platform.pathSeparator}videos.json');
+  }
+
   Future<File> audiobookFile() async {
     final folder = (await _indexFile()).parent;
     return File('${folder.path}${Platform.pathSeparator}audiobooks.json');

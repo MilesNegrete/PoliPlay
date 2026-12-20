@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/epub_scanner.dart';
@@ -8,7 +10,15 @@ import 'package:poliplay/media_scanner.dart';
 import 'package:poliplay/photo_scanner.dart';
 import 'package:poliplay/reader_state_store.dart';
 
+class _MissingFile extends Fake implements File {
+  @override
+  Future<bool> exists() async => false;
+}
+
 class _Library extends LibraryStore {
+  @override
+  Future<File> organizationFile() async => _MissingFile();
+
   @override
   Future<LibrarySnapshot> load() async => const LibrarySnapshot(
     folderPath: 'media',
@@ -71,6 +81,7 @@ void main() {
         'Audiobooks': 'Recording',
         'Pictures': 'Lake',
         'Music': 'Song',
+        'Video': 'Clip',
         'Home': 'Your home',
       }.entries) {
         await tester.tap(

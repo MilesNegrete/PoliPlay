@@ -1,3 +1,5 @@
+import 'organization.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'media_scanner.dart';
@@ -8,6 +10,7 @@ enum _View { songs, albums, artists, playlists, queue }
 class MusicLibrary extends StatefulWidget {
   const MusicLibrary({
     super.key,
+    this.org,
     required this.files,
     required this.queue,
     required this.onPlay,
@@ -17,6 +20,7 @@ class MusicLibrary extends StatefulWidget {
   final MusicQueue queue;
   final void Function(LibraryMediaFile, List<LibraryMediaFile>) onPlay;
 
+  final Organization? org;
   @override
   State<MusicLibrary> createState() => _MusicLibraryState();
 }
@@ -148,7 +152,13 @@ class _MusicLibraryState extends State<MusicLibrary> {
           : grouped
           ? groups[_group] ?? <LibraryMediaFile>[]
           : widget.files;
-      final songs = source.where((song) => song.matches(query)).toList();
+      final songs = source
+          .where(
+            (song) =>
+                (widget.org?.visible('music', song.path) ?? true) &&
+                song.matches(query),
+          )
+          .toList();
       if (_view == _View.albums) {
         songs.sort(
           (a, b) => a.number == b.number
@@ -269,74 +279,83 @@ class _MusicLibraryState extends State<MusicLibrary> {
             );
           }
           final song = songs[index - 1];
-          return Card(
-            color: Colors.white,
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 6),
-            child: ListTile(
-              leading: Icon(
-                queue.current?.path == song.path
-                    ? Icons.equalizer
-                    : Icons.music_note_outlined,
-                color: const Color(0xFF617E3E),
-              ),
-              title: Text(
-                song.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Tooltip(
-                message: song.path,
-                child: Text(
-                  song.artist == null && song.album == null
-                      ? song.path
-                      : '${song.artistName} · ${song.albumName}',
+          return MediaMenu(
+            edit: () => widget.org?.edit(
+              context,
+              'music',
+              song.path,
+              mediaFields(song),
+            ),
+            child: Card(
+              color: Colors.white,
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 6),
+              child: ListTile(
+                leading: Icon(
+                  queue.current?.path == song.path
+                      ? Icons.equalizer
+                      : Icons.music_note_outlined,
+                  color: const Color(0xFF617E3E),
+                ),
+                title: Text(
+                  song.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              onTap: () {
-                if (_view == _View.queue) {
-                  queue.jump(source.indexOf(song));
-                } else {
-                  widget.onPlay(song, songs);
-                }
-              },
-              trailing: PopupMenuButton<String>(
-                tooltip: 'Song options',
-                onSelected: (action) {
-                  switch (action) {
-                    case 'add':
-                      _add(song);
-                    case 'next':
-                      queue.playNext(song);
-                    case 'remove':
-                      queue.removeFromPlaylist(_group!, song);
-                    case 'dequeue':
-                      queue.removeFromQueue(song);
+                subtitle: Tooltip(
+                  message: song.path,
+                  child: Text(
+                    song.artist == null && song.album == null
+                        ? song.path
+                        : '${song.artistName} · ${song.albumName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                onTap: () {
+                  if (_view == _View.queue) {
+                    queue.jump(source.indexOf(song));
+                  } else {
+                    widget.onPlay(song, songs);
                   }
                 },
-                itemBuilder: (_) => [
-                  if (queue.current?.path != song.path)
+                trailing: PopupMenuButton<String>(
+                  tooltip: 'Song options',
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'add':
+                        _add(song);
+                      case 'next':
+                        queue.playNext(song);
+                      case 'remove':
+                        queue.removeFromPlaylist(_group!, song);
+                      case 'dequeue':
+                        queue.removeFromQueue(song);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (queue.current?.path != song.path)
+                      const PopupMenuItem(
+                        value: 'next',
+                        child: Text('Play next'),
+                      ),
                     const PopupMenuItem(
-                      value: 'next',
-                      child: Text('Play next'),
+                      value: 'add',
+                      child: Text('Add to playlist'),
                     ),
-                  const PopupMenuItem(
-                    value: 'add',
-                    child: Text('Add to playlist'),
-                  ),
-                  if (_view == _View.playlists)
-                    const PopupMenuItem(
-                      value: 'remove',
-                      child: Text('Remove from playlist'),
-                    ),
-                  if (_view == _View.queue && queue.current?.path != song.path)
-                    const PopupMenuItem(
-                      value: 'dequeue',
-                      child: Text('Remove from queue'),
-                    ),
-                ],
+                    if (_view == _View.playlists)
+                      const PopupMenuItem(
+                        value: 'remove',
+                        child: Text('Remove from playlist'),
+                      ),
+                    if (_view == _View.queue &&
+                        queue.current?.path != song.path)
+                      const PopupMenuItem(
+                        value: 'dequeue',
+                        child: Text('Remove from queue'),
+                      ),
+                  ],
+                ),
               ),
             ),
           );

@@ -4,7 +4,19 @@ PoliPlay is a unified library for books, audiobooks, photos, videos, and music.
 
 ## Front end
 
-The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **More options → Scan folder for all media** to index a folder. Open **Books**, **Audiobooks**, **Pictures**, or **Music** to browse each collection. Supported files include EPUB, classic MOBI and PDF books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. Video files remain indexed for future support. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
+The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **More options → Scan folder for all media** to index a folder. Open **Books**, **Audiobooks**, **Pictures**, **Music**, or **Video** to browse each collection. Supported files include EPUB, classic MOBI and PDF books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
+
+## Shelves and book series
+
+In Books, Notes, Video, Music, or Pictures, right-click an item or long-press it on a touchscreen and choose **Edit Metadata**. Type a new shelf name or pick an existing one. Clear the field to remove the item from its shelf. Use **All shelves** to filter the collection or return to the full list. Each item can have one shelf. Edits are local to PoliPlay and survive rescans at the same path. Changing a note's display title leaves its Markdown intact.
+
+In Books, use **More options → Add book to series**, enter or choose a series, check the books, and save. New members follow existing books in selection order. Use the arrows beside a book to move it within its series. The sort menu switches between title and series order. Clear **Series** in **Edit Metadata** to remove a book from its series.
+
+## Video
+
+Open **Video** and select a file. Use the timeline to seek, the fullscreen button to expand the player, and the settings menu to change speed or select embedded audio and subtitle tracks. Starting a video pauses music and keeps the queue.
+
+**Continue Watching** lists unfinished videos in the current library, most recent first. PoliPlay saves the position every ten seconds during playback and when you pause, leave the player, or background the app. Finished videos remain available in **All videos**. Progress is stored locally by file path or Android document URI, so moving or renaming a file can break its resume link.
 
 ## Running locally
 
@@ -67,6 +79,10 @@ Each edition has a Markdown file under the app’s documents directory in `PoliP
 ### Editing Markdown while reading
 
 Use **Toggle Markdown editor** in the EPUB, MOBI or PDF toolbar. Drag the divider to resize the panes. Below 720 logical pixels, the editor replaces the book view until you choose **Back to book**. Closing and reopening the pane within the same reading session restores the editor cursor, scroll position and split width.
+
+Choose **Preview Markdown** (the eye icon) to render headings, lists, emphasis, code, blockquotes and links in the current draft. Tap or click a paragraph to edit its Markdown in place. Other paragraphs stay formatted. Select another paragraph or use the checkmark to render your changes. Use **＋ Add paragraph** to write at the end. Book passages stay protected while their comments remain editable. Choose **Edit Markdown** to return to the full source. Preview hides PoliPlay’s highlight markers and displays image descriptions without fetching images.
+
+New highlights include a clickable **Chapter 3** or **Page 4** label beneath the passage. The Markdown link stores the exact location, including multiple pages for PDF selections. The chapter number follows the EPUB or converted MOBI spine order. Existing highlights remain intact.
 
 Edits save after 600 ms of inactivity and when you close the pane. If the file changes on disk, the editor keeps your draft open. Copy any changes you want to keep before choosing **Reload from disk** and confirming **Discard and reload**.
 

@@ -22,6 +22,10 @@ dependencies:
   html: ^0.15.7
   sqlite3: ^3.9.3
   crypto: ^3.0.8
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+  flutter_markdown_plus: ^1.1.0
 
 dev_dependencies:
   flutter_test:
