@@ -1,0 +1,268 @@
+import 'diagnostics.dart';
+
+import 'dart:async';
+import 'dart:ui' show AppExitResponse;
+
+// media_kit_video's controls use the SDK Material widgets.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+import 'media_scanner.dart';
+import 'video_history.dart';
+
+const videoLocalizations = DefaultMaterialLocalizations.delegate;
+
+class VideoPage extends StatefulWidget {
+  const VideoPage({super.key, required this.file, required this.history});
+  final LibraryMediaFile file;
+  final VideoHistory history;
+
+  @override
+  State<VideoPage> createState() => _VideoPageState();
+}
+
+class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
+  Player? _player;
+  VideoController? _controller;
+  Timer? _timer;
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+  String? _error;
+  bool _started = false;
+  bool _failedSave = false;
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      MediaKit.ensureInitialized();
+      final player = _player = Player();
+      _controller = VideoController(player);
+      _subscriptions.addAll([
+        player.stream.position.listen((p) {
+          if (p > Duration.zero) _started = true;
+        }),
+        player.stream.playing.listen((playing) {
+          _timer?.cancel();
+          if (playing) {
+            _timer = Timer.periodic(
+              const Duration(seconds: 10),
+              (_) => _save(),
+            );
+          } else {
+            _save();
+          }
+        }),
+        player.stream.completed.listen((done) {
+          if (done) _save();
+        }),
+        player.stream.error.listen(_fail),
+      ]);
+      final path = widget.file.path;
+      await player.open(Media(path, start: widget.history.resume(path)));
+    } catch (error) {
+      _fail(error.toString());
+    }
+  }
+
+  void _fail(String message) {
+    if (!mounted || _error != null) return;
+    diagnosticLog.record(
+      widget.file.kind == MediaKind.video
+          ? DiagnosticEvent.video
+          : DiagnosticEvent.music,
+    );
+    setState(() => _error = message);
+    _release();
+  }
+
+  Future<void> _save() async {
+    final state = _player?.state;
+    if (state == null || (!_started && !state.completed)) return;
+    try {
+      await widget.history.save(
+        widget.file.path,
+        state.completed ? Duration.zero : state.position,
+      );
+    } catch (_) {
+      if (mounted && !_failedSave) {
+        _failedSave = true;
+        _messenger.currentState?.showSnackBar(
+          const SnackBar(content: Text('Could not save video progress.')),
+        );
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _save();
+      _player?.pause();
+    }
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await _save();
+    return AppExitResponse.exit;
+  }
+
+  void _release() {
+    _save();
+    _timer?.cancel();
+    for (final sub in _subscriptions) {
+      sub.cancel();
+    }
+    _subscriptions.clear();
+    _player?.dispose();
+    _player = null;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = _player;
+    if (player == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.file.name)),
+        body: Center(child: Text('Unable to play this file.\n$_error')),
+      );
+    }
+    if (widget.file.kind == MediaKind.music) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.file.displayName)),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.headphones, size: 80),
+              StreamBuilder<Duration>(
+                stream: player.stream.position,
+                builder: (_, snapshot) {
+                  final duration = player.state.duration.inMilliseconds;
+                  final position = player.state.position;
+                  return Column(
+                    children: [
+                      Slider(
+                        value: position.inMilliseconds
+                            .clamp(0, duration)
+                            .toDouble(),
+                        max: duration.toDouble(),
+                        onChanged: duration > 0
+                            ? (v) =>
+                                  player.seek(Duration(milliseconds: v.round()))
+                            : null,
+                      ),
+                      Text(
+                        '${position.toString().split(".").first} / ${player.state.duration.toString().split(".").first}',
+                      ),
+                    ],
+                  );
+                },
+              ),
+              StreamBuilder<bool>(
+                stream: player.stream.playing,
+                builder: (_, snapshot) => IconButton(
+                  iconSize: 48,
+                  onPressed: player.playOrPause,
+                  icon: Icon(
+                    player.state.playing ? Icons.pause : Icons.play_arrow,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final bar = <Widget>[
+      const BackButton(color: Colors.white),
+      Expanded(
+        child: Text(
+          widget.file.name,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+      PopupMenuButton<Object>(
+        tooltip: 'Audio, subtitles and speed',
+        icon: const Icon(Icons.tune, color: Colors.white),
+        itemBuilder: (_) {
+          // The controls can fade out and dispose the button while its
+          // menu is open. Run actions on the menu route itself.
+          final state = player.state;
+          return [
+            const PopupMenuItem(enabled: false, child: Text('Playback speed')),
+            for (final rate in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+              CheckedPopupMenuItem(
+                value: rate,
+                checked: state.rate == rate,
+                onTap: () => player.setRate(rate),
+                child: Text('$rate×'),
+              ),
+            const PopupMenuItem(enabled: false, child: Text('Audio')),
+            for (final track in state.tracks.audio)
+              if (track.id != 'no')
+                CheckedPopupMenuItem(
+                  value: track,
+                  checked: state.track.audio == track,
+                  onTap: () => player.setAudioTrack(track),
+                  child: Text(
+                    track.title ?? track.language ?? 'Audio ${track.id}',
+                  ),
+                ),
+            const PopupMenuItem(enabled: false, child: Text('Subtitles')),
+            for (final track in state.tracks.subtitle)
+              CheckedPopupMenuItem(
+                value: track,
+                checked: state.track.subtitle == track,
+                onTap: () => player.setSubtitleTrack(track),
+                child: Text(
+                  track.id == 'no'
+                      ? 'Off'
+                      : track.title ??
+                            track.language ??
+                            'Subtitles ${track.id}',
+                ),
+              ),
+          ];
+        },
+      ),
+    ];
+    final mobile = MaterialVideoControlsThemeData(topButtonBar: bar);
+    final desktop = MaterialDesktopVideoControlsThemeData(topButtonBar: bar);
+    return ScaffoldMessenger(
+      key: _messenger,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: MaterialVideoControlsTheme(
+            normal: mobile,
+            fullscreen: mobile,
+            child: MaterialDesktopVideoControlsTheme(
+              normal: desktop,
+              fullscreen: desktop,
+              child: Video(controller: _controller!),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

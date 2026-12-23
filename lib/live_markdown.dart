@@ -1,0 +1,235 @@
+import 'markdown_controller.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:material_ui/material_ui.dart';
+
+typedef _Block = ({int start, int end, bool locked});
+
+/// Keep source offsets so editing one block never reformats its neighbors.
+List<_Block> _blocks(String source) {
+  final result = <_Block>[];
+  final lines = RegExp(r'[^\n]*(?:\n|$)').allMatches(source);
+  int? start;
+  var end = 0;
+  var locked = false;
+  var comment = false;
+  RegExp? closing;
+  void finish() {
+    if (start != null) result.add((start: start!, end: end, locked: locked));
+    start = null;
+  }
+
+  for (final match in lines) {
+    if (match.start == source.length) break;
+    final line = match[0]!.replaceFirst(RegExp(r'\r?\n$'), '');
+    if (line.startsWith('<!-- poliplay ') ||
+        line == '<!-- comment -->' ||
+        line == '<!-- /poliplay -->') {
+      finish();
+      closing = null;
+      locked = line.startsWith('<!-- poliplay ');
+      comment = line == '<!-- comment -->';
+      continue;
+    } else if (closing != null) {
+      if (closing.hasMatch(line)) closing = null;
+    } else {
+      final fence = RegExp(r'^ {0,3}(`{3,}|~{3,})').firstMatch(line)?[1];
+      if (fence != null) {
+        closing = RegExp(
+          '^ {0,3}${fence[0]}{${fence.length},}'
+          r'\s*$',
+        );
+      } else if (line.trim().isEmpty) {
+        finish();
+        if (comment) {
+          result.add((start: match.start, end: match.start, locked: false));
+        }
+        comment = false;
+        continue;
+      }
+    }
+    comment = false;
+    start ??= match.start;
+    end = match.start + line.length;
+  }
+  finish();
+  return result;
+}
+
+class LiveMarkdown extends StatefulWidget {
+  const LiveMarkdown({
+    super.key,
+    required this.source,
+    required this.onEdit,
+    required this.onLink,
+  });
+  final String source;
+  final ValueChanged<TextEditingValue> onEdit;
+  final ValueChanged<String?> onLink;
+  @override
+  State<LiveMarkdown> createState() => _LiveMarkdownState();
+}
+
+class _LiveMarkdownState extends State<LiveMarkdown> {
+  late String base = widget.source;
+  late List<_Block> blocks = _blocks(base);
+  final input = MarkdownController();
+  final focus = FocusNode();
+  int? active;
+  String? draft;
+
+  @override
+  void didUpdateWidget(LiveMarkdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.source != oldWidget.source && widget.source != draft) {
+      _reset(widget.source);
+    }
+  }
+
+  void _reset(String source) {
+    base = source;
+    blocks = _blocks(base);
+    active = null;
+    draft = null;
+  }
+
+  @override
+  void dispose() {
+    input.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  void _edit(int index) {
+    final old = active;
+    final adding = index == blocks.length;
+    final target = adding
+        ? (start: base.length, end: base.length, locked: false)
+        : blocks[index];
+    final source = draft ?? base;
+    final offset =
+        target.start +
+        (old != null && index > old ? source.length - base.length : 0);
+    setState(() {
+      _reset(source);
+      if (adding) {
+        blocks.add((start: offset, end: offset, locked: false));
+      }
+      active = blocks.indexWhere((b) => b.start == offset);
+      if (active == -1) {
+        active = null;
+        return;
+      }
+      final block = blocks[active!];
+      final text = base.substring(block.start, block.end);
+      input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && active != null) focus.requestFocus();
+    });
+  }
+
+  void _change(String text) {
+    final block = blocks[active!];
+    final newline = base.contains('\r\n') ? '\r\n' : '\n';
+    final prefix =
+        block.start == base.length && base.trim().isNotEmpty && text.isNotEmpty
+        ? base.endsWith('\n\n') || base.endsWith('\r\n\r\n')
+              ? ''
+              : base.endsWith('\n')
+              ? newline
+              : '$newline$newline'
+        : '';
+    final replacement = prefix + text;
+    final source = base.replaceRange(block.start, block.end, replacement);
+    draft = source;
+    widget.onEdit(
+      TextEditingValue(
+        text: source,
+        selection: TextSelection.collapsed(
+          offset:
+              block.start +
+              prefix.length +
+              input.selection.end.clamp(0, text.length),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(int index) {
+    final adding = index == blocks.length;
+    final block = adding
+        ? (start: base.length, end: base.length, locked: false)
+        : blocks[index];
+    if (index == active) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: input,
+              focusNode: focus,
+              maxLines: null,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
+              decoration: const InputDecoration(
+                hintText: 'Write Markdown…',
+                border: InputBorder.none,
+              ),
+              onChanged: _change,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Finish editing',
+            icon: const Icon(Icons.check),
+            onPressed: () => setState(() => _reset(draft ?? base)),
+          ),
+        ],
+      );
+    }
+    final text = base.substring(block.start, block.end);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: block.locked ? null : () => _edit(index),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: text.isEmpty
+            ? Text(
+                adding ? '＋ Add paragraph' : 'Add comment…',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            : MarkdownBody(
+                data: text,
+                fitContent: false,
+                onTapLink: (_, href, _) => widget.onLink(href),
+                imageBuilder: (_, title, alt) => Text(alt ?? title ?? 'Image'),
+                styleSheet: MarkdownStyleSheet(
+                  blockquoteDecoration: const BoxDecoration(
+                    color: Color(0xffedf4e6),
+                    border: Border(
+                      left: BorderSide(color: Color(0xff617e3e), width: 3),
+                    ),
+                  ),
+                  blockquotePadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  blockSpacing: 14,
+                ),
+              ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView.builder(
+    key: const PageStorageKey('note-preview'),
+    padding: const EdgeInsets.all(16),
+    itemCount: active != null && blocks[active!].start == base.length
+        ? blocks.length
+        : blocks.length + 1,
+    itemBuilder: (_, index) => _row(index),
+  );
+}
