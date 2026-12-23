@@ -1,11 +1,35 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val signingFile = providers.environmentVariable("POLIPLAY_SIGNING_PROPERTIES")
+    .orNull?.let { file(it) }
+    ?: File(System.getProperty("user.home"), ".android/poliplay/signing.properties")
+val upload = Properties().apply {
+    if (signingFile.isFile) signingFile.inputStream().use { load(it) }
+}
+
+val uploadKey = signingFile.resolveSibling(upload.getProperty("storeFile", "missing-upload-key"))
+val signingReady = uploadKey.isFile && listOf("storeFile", "storePassword", "keyAlias")
+    .all { !upload.getProperty(it).isNullOrBlank() }
+
+val checkUploadKey = tasks.register("checkUploadKey") {
+    doLast {
+        check(signingReady) {
+            "Release signing requires a valid ~/.android/poliplay/signing.properties or POLIPLAY_SIGNING_PROPERTIES."
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(checkUploadKey)
+}
+
 android {
-    namespace = "com.example.poliplay"
+    namespace = "io.github.milesnegrete.poliplay"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +39,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.poliplay"
+        applicationId = "io.github.milesnegrete.poliplay"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -29,12 +52,29 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("upload") {
+            // An absent key must fail release signing, never fall back to debug.
+            storeFile = uploadKey
+            storePassword = upload.getProperty("storePassword")
+            keyAlias = upload.getProperty("keyAlias")
+            keyPassword = upload.getProperty("keyPassword", storePassword)
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("upload")
         }
+    }
+}
+
+// Keep existing development installs and their private data accessible.
+androidComponents {
+    onVariants(selector().withBuildType("profile")) { variant ->
+        variant.applicationId.set("io.github.milesnegrete.poliplay.profile")
+    }
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.applicationId.set("com.example.poliplay")
     }
 }
 

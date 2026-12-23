@@ -119,3 +119,15 @@ Choose **Blank note** or **Cornell Notes** when creating a note. In an existing 
 To quote a passage, place the cursor in the book’s Markdown editor, select text in the reader, then choose **Highlight selection** → **Insert linked quote**. You can also insert a quote from an existing highlight. If the editor is closed it opens automatically. Insertions inside a managed highlight move to the end of that block to keep its markers intact.
 
 Tap the bracketed chapter or page label in the editor, or choose a passage from **Linked quotes**. PoliPlay checks the edition and selected text before navigating. The link uses a fingerprint of the library source and document positions. Moving or renaming the source may prevent the Notes library from locating it. The blockquote remains readable in any Markdown editor.
+
+## Android beta releases
+
+The release application ID is `io.github.milesnegrete.poliplay`. Debug builds retain `com.example.poliplay` so existing development installs can still open their libraries. Profile builds use `io.github.milesnegrete.poliplay.profile`. These are separate Android apps. Installing the beta does not transfer debug notes, settings, folder grants or playback data. Keep any old installation containing important data. The SQLite catalog export covers metadata only.
+
+Release builds load `~/.android/poliplay/signing.properties`. To use an alternate secure location, set `POLIPLAY_SIGNING_PROPERTIES` to the absolute path of the properties file. It must specify `storeFile` (absolute or relative to the properties file), `keyAlias` and `storePassword`. Set `keyPassword` if it differs. Keep the keystore and credentials outside source control and maintain an encrypted backup. Never paste credentials into build logs or issue reports.
+
+1. Increment the Android build number in `pubspec.yaml` for each new Play upload.
+2. Run `flutter analyze` and `flutter test`. The upgrade tests cover legacy storage, overlapping saves and invalid reader state.
+3. Run `flutter build appbundle --release` to create `build/app/outputs/bundle/release/app-release.aab`. Verify it with `jarsigner -verify` and compare the signing certificate with the expected upload certificate.
+4. Use the Play internal track for testers who should receive subsequent Play updates. A directly installed APK signed by the upload key cannot be upgraded in place by Play if Play signs with a different app signing key.
+5. For local upgrade checks, build two release APKs with the same application ID and signer and increasing version codes. On a disposable device install the first APK, scan media, create a note and change preferences. Use `adb -s SERIAL install -r NEW.apk` without clearing storage. Reopen the note and media, check selections and resume positions, then repeat after a cold start.

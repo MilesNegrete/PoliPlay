@@ -20,10 +20,14 @@ class SavedReaderState {
 }
 
 class ReaderStateStore {
-  Future<void> _writeQueue = Future<void>.value();
+  ReaderStateStore({this.directory});
+  final Directory? directory;
+
+  // Home, EPUB and PDF each have a store but update the same JSON document.
+  static Future<void> _writeQueue = Future<void>.value();
 
   Future<File> _file() async {
-    final directory = await getApplicationSupportDirectory();
+    final directory = this.directory ?? await getApplicationSupportDirectory();
     await directory.create(recursive: true);
     return File('${directory.path}${Platform.pathSeparator}reader_state.json');
   }
@@ -51,7 +55,9 @@ class ReaderStateStore {
         lastSelected: decoded['lastSelected'] is Map
             ? Map<String, dynamic>.from(decoded['lastSelected'] as Map)
             : null,
-        statsPeriod: decoded['statsPeriod'] is String ? decoded['statsPeriod'] as String : 'week',
+        statsPeriod: decoded['statsPeriod'] is String
+            ? decoded['statsPeriod'] as String
+            : 'week',
       );
     } catch (_) {
       return _emptyState();
@@ -59,12 +65,12 @@ class ReaderStateStore {
   }
 
   SavedReaderState _emptyState() => const SavedReaderState(
-        settings: {},
-        positions: {},
-        wordsByDay: {},
-        lastSelected: null,
-        statsPeriod: 'week',
-      );
+    settings: {},
+    positions: {},
+    wordsByDay: {},
+    lastSelected: null,
+    statsPeriod: 'week',
+  );
 
   Future<void> saveSettings(Map<String, Object?> settings) =>
       _update((data) => data['settings'] = settings);
@@ -73,19 +79,19 @@ class ReaderStateStore {
     String fingerprint,
     Map<String, Object?> position, {
     required double progress,
-  }) =>
-      _update((data) {
-        final positions = data['positions'] is Map
-            ? Map<String, dynamic>.from(data['positions'] as Map)
-            : <String, dynamic>{};
-        positions[fingerprint] = {'position': position, 'progress': progress};
-        data['positions'] = positions;
-      });
+  }) => _update((data) {
+    final positions = data['positions'] is Map
+        ? Map<String, dynamic>.from(data['positions'] as Map)
+        : <String, dynamic>{};
+    positions[fingerprint] = {'position': position, 'progress': progress};
+    data['positions'] = positions;
+  });
 
   Future<void> recordWordsRead(int count) {
     if (count <= 0) return Future<void>.value();
     final now = DateTime.now();
-    final day = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final day =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return _update((data) {
       final wordsByDay = data['wordsByDay'] is Map
           ? Map<String, dynamic>.from(data['wordsByDay'] as Map)
@@ -108,7 +114,9 @@ class ReaderStateStore {
     return operation;
   }
 
-  Future<void> _performUpdate(void Function(Map<String, dynamic>) update) async {
+  Future<void> _performUpdate(
+    void Function(Map<String, dynamic>) update,
+  ) async {
     final file = await _file();
     final data = <String, dynamic>{
       'version': 1,
@@ -118,24 +126,22 @@ class ReaderStateStore {
       'statsPeriod': 'week',
     };
     if (await file.exists()) {
-      try {
-        final decoded = jsonDecode(await file.readAsString());
-        if (decoded is Map<String, dynamic> && decoded['version'] == 1) {
-          data.addAll(decoded);
-        }
-      } catch (_) {
-        // Start with defaults if the saved reader state is damaged.
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map<String, dynamic> || decoded['version'] != 1) {
+        throw const FormatException(
+          'Unsupported reader state. Original file preserved.',
+        );
       }
+      data.addAll(decoded);
     }
     update(data);
 
     final temporary = File('${file.path}.tmp');
-    await temporary.writeAsString(const JsonEncoder.withIndent('  ').convert(data), flush: true);
-    try {
-      await temporary.rename(file.path);
-    } on FileSystemException {
-      if (await file.exists()) await file.delete();
-      await temporary.rename(file.path);
-    }
+    await temporary.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(data),
+      flush: true,
+    );
+    // A failed replacement must leave the last good state intact.
+    await temporary.rename(file.path);
   }
 }

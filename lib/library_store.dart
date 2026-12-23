@@ -184,6 +184,8 @@ class AndroidLibraryIndex {
 }
 
 class LibraryStore {
+  LibraryStore({this.directory});
+  final Directory? directory;
   static const _channel = MethodChannel('poliplay/library');
   Future<void> _writes = Future.value();
 
@@ -191,7 +193,9 @@ class LibraryStore {
     final environment = Platform.environment;
     late final String basePath;
 
-    if (Platform.isLinux) {
+    if (directory != null) {
+      basePath = directory!.path;
+    } else if (Platform.isLinux) {
       basePath =
           environment['XDG_DATA_HOME'] ??
           '${environment['HOME'] ?? Directory.current.path}/.local/share';
@@ -210,9 +214,9 @@ class LibraryStore {
       );
     }
 
-    final directory = Directory('$basePath${Platform.pathSeparator}poliplay');
-    await directory.create(recursive: true);
-    return File('${directory.path}${Platform.pathSeparator}library.json');
+    final folder = Directory('$basePath${Platform.pathSeparator}poliplay');
+    await folder.create(recursive: true);
+    return File('${folder.path}${Platform.pathSeparator}library.json');
   }
 
   Future<File> organizationFile() async {
