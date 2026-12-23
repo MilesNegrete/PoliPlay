@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/library_store.dart';
+import 'package:poliplay/organization.dart';
+import 'package:poliplay/artwork.dart';
 import 'package:poliplay/media_scanner.dart';
 import 'package:poliplay/music_library.dart';
 import 'package:poliplay/music_queue.dart';
@@ -35,6 +37,54 @@ const third = LibraryMediaFile(
 const songs = [second, first, third];
 
 void main() {
+  test(
+    'service transitions preserve queue order and do not request playback',
+    () {
+      final queue = MusicQueue()
+        ..setLibrary([first, second, third])
+        ..select(first, offset: 5000);
+      final request = queue.playRequest;
+      expect(queue.followPlayback(second.path), isTrue);
+      expect(queue.current, second);
+      expect(queue.startOffset, isNull);
+      expect(queue.playRequest, request);
+      expect(queue.restorePaused, isTrue);
+      expect(queue.followPlayback('unrelated'), isFalse);
+      queue.next();
+      expect(queue.current, third);
+      expect(queue.restorePaused, isFalse);
+    },
+  );
+  testWidgets('artwork grid plays filtered songs and exposes track actions', (
+    tester,
+  ) async {
+    final queue = MusicQueue()..setLibrary(songs);
+    final org = Organization(() async => throw Exception(), () {}, (_) {})
+      ..artworkViews.add('music');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MusicLibrary(
+            org: org,
+            files: songs,
+            queue: queue,
+            onPlay: (song, tracks) => queue.select(song, from: tracks),
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'coast');
+    await tester.pumpAndSettle();
+    expect(find.byType(ArtworkTile), findsNWidgets(2));
+    await tester.tap(find.byType(ArtworkTile).first);
+    await tester.pumpAndSettle();
+    expect(queue.order, [second, first]);
+    await tester.longPress(find.byType(ArtworkTile).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Metadata'), findsOneWidget);
+    expect(find.text('Play next'), findsOneWidget);
+  });
+
   test(
     'old library entries retain their filename and tagged tracks round trip',
     () {

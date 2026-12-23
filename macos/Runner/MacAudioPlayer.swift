@@ -1,3 +1,5 @@
+import AppKit
+import FlutterMacOS
 import AVFoundation
 
 // One local transport shared by the music queue and audiobook controller.
@@ -78,6 +80,28 @@ final class MacAudioPlayer {
       loop = args["loop"] as? Bool ?? false
     }
     switch method {
+    case "artwork":
+      guard let source = args["path"] as? String else { reply(.success([:])); return }
+      DispatchQueue.global(qos: .utility).async {
+        let url = URL(fileURLWithPath: source)
+        let asset = AVURLAsset(url: url)
+        var data: Data?
+        if args["kind"] as? String == "video" {
+          let generator = AVAssetImageGenerator(asset: asset)
+          generator.maximumSize = CGSize(width: 384, height: 240)
+          generator.appliesPreferredTrackTransform = true
+          if let frame = try? generator.copyCGImage(at: .zero, actualTime: nil) {
+            data = NSBitmapImageRep(cgImage: frame).representation(using: .jpeg, properties: [:])
+          }
+        } else if args["kind"] as? String == "pdf" {
+          data = NSImage(contentsOf: url)?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+        } else {
+          data = asset.commonMetadata.first { $0.commonKey == .commonKeyArtwork }?.dataValue
+        }
+        let bytes = data ?? Data()
+        DispatchQueue.main.async { reply(.success(["bytes": FlutterStandardTypedData(bytes: bytes)])) }
+      }
+      return
     case "tags", "open":
       guard let source = args["path"] as? String else {
         reply(.failure(CocoaError(.fileReadInvalidFileName)))

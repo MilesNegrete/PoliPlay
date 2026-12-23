@@ -1,3 +1,4 @@
+import 'artwork.dart';
 import 'organization.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -43,58 +44,6 @@ class _MusicLibraryState extends State<MusicLibrary> {
       _group = group;
       _search.clear();
     });
-  }
-
-  Future<void> _add(LibraryMediaFile song) async {
-    String name = '';
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add to playlist'),
-        content: SizedBox(
-          width: 360,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final list in queue.playlists)
-                  ListTile(
-                    leading: const Icon(Icons.queue_music),
-                    title: Text(list),
-                    onTap: () => Navigator.pop(context, list),
-                  ),
-                TextField(
-                  autofocus: queue.playlists.isEmpty,
-                  decoration: const InputDecoration(
-                    labelText: 'New playlist name',
-                  ),
-                  onChanged: (value) => name = value.trim(),
-                  onSubmitted: (_) {
-                    if (name.isNotEmpty) Navigator.pop(context, name);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (name.isNotEmpty) Navigator.pop(context, name);
-            },
-            child: const Text('Create and add'),
-          ),
-        ],
-      ),
-    );
-    if (selected == null || !mounted) return;
-    queue.addToPlaylist(selected, song);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Saved to $selected')));
   }
 
   Future<void> _delete(String name) async {
@@ -169,198 +118,310 @@ class _MusicLibraryState extends State<MusicLibrary> {
       final showGroups = grouped && _group == null;
       final count = showGroups ? names.length : songs.length;
       final inset = MediaQuery.sizeOf(context).width < 760 ? 20.0 : 38.0;
-      return ListView.builder(
-        padding: EdgeInsets.fromLTRB(inset, 22, inset, 38),
-        itemCount: count + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Music',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _search,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Search songs, albums and artists',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear search',
-                            icon: const Icon(Icons.clear),
-                            onPressed: () => setState(_search.clear),
-                          ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
-                    ),
+      final grid =
+          !showGroups && widget.org?.artworkViews.contains('music') == true;
+      Widget row(BuildContext context, int index) {
+        if (index == 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Music',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _search,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search songs, albums and artists',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () => setState(_search.clear),
+                        ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
                   ),
                 ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final view in _View.values)
+                    ChoiceChip(
+                      label: Text(switch (view) {
+                        _View.songs => 'Songs',
+                        _View.albums => 'Albums',
+                        _View.artists => 'Artists',
+                        _View.playlists => 'Playlists',
+                        _View.queue => 'Queue',
+                      }),
+                      selected: _view == view,
+                      showCheckmark: false,
+                      selectedColor: const Color(0xFFB9EF6A),
+                      onSelected: (_) => _show(view),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_group != null)
+                Row(
                   children: [
-                    for (final view in _View.values)
-                      ChoiceChip(
-                        label: Text(switch (view) {
-                          _View.songs => 'Songs',
-                          _View.albums => 'Albums',
-                          _View.artists => 'Artists',
-                          _View.playlists => 'Playlists',
-                          _View.queue => 'Queue',
-                        }),
-                        selected: _view == view,
-                        showCheckmark: false,
-                        selectedColor: const Color(0xFFB9EF6A),
-                        onSelected: (_) => _show(view),
+                    IconButton(
+                      tooltip: 'Back to list',
+                      onPressed: () => _show(_view),
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                    Expanded(
+                      child: Text(
+                        _group!,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                        ),
+                      ),
+                    ),
+                    if (_view == _View.playlists)
+                      IconButton(
+                        tooltip: 'Delete playlist',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _delete(_group!),
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                if (_group != null)
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Back to list',
-                        onPressed: () => _show(_view),
-                        icon: const Icon(Icons.arrow_back),
-                      ),
-                      Expanded(
-                        child: Text(
-                          _group!,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 17,
-                          ),
-                        ),
-                      ),
-                      if (_view == _View.playlists)
-                        IconButton(
-                          tooltip: 'Delete playlist',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => _delete(_group!),
-                        ),
-                    ],
-                  ),
-                if (grouped && _group == null) ...[
-                  if (names.isEmpty)
-                    Text(
-                      _view == _View.playlists && query.isEmpty
-                          ? 'Choose Add to playlist from a song’s menu to create your first playlist.'
-                          : 'No matches.',
-                    ),
-                ] else if (songs.isEmpty)
+              if (grouped && _group == null) ...[
+                if (names.isEmpty)
                   Text(
-                    query.isNotEmpty ? 'No matches.' : 'No tracks available.',
+                    _view == _View.playlists && query.isEmpty
+                        ? 'Choose Add to playlist from a song’s menu to create your first playlist.'
+                        : 'No matches.',
                   ),
+              ] else if (songs.isEmpty)
+                Text(query.isNotEmpty ? 'No matches.' : 'No tracks available.'),
+            ],
+          );
+        }
+        if (showGroups) {
+          final name = names[index - 1];
+          return ListTile(
+            leading: Icon(switch (_view) {
+              _View.artists => Icons.person_outline,
+              _View.albums => Icons.album_outlined,
+              _ => Icons.queue_music,
+            }),
+            title: Text(name),
+            subtitle: Text('${groups[name]!.length} tracks'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _show(_view, name),
+          );
+        }
+        final song = songs[index - 1];
+        void play() {
+          if (_view == _View.queue) {
+            queue.jump(source.indexOf(song));
+          } else {
+            widget.onPlay(song, songs);
+          }
+        }
+
+        void edit() =>
+            widget.org?.edit(context, 'music', song.path, mediaFields(song));
+        void handle(String action) {
+          switch (action) {
+            case 'edit':
+              edit();
+            case 'next':
+              queue.playNext(song);
+            case 'add':
+              addTracksToPlaylist(context, queue, [song]);
+            case 'remove':
+              queue.removeFromPlaylist(_group!, song);
+            case 'dequeue':
+              queue.removeFromQueue(song);
+          }
+        }
+
+        List<PopupMenuEntry<String>> options() => [
+          if (queue.current?.path != song.path)
+            const PopupMenuItem(value: 'next', child: Text('Play next')),
+          const PopupMenuItem(value: 'add', child: Text('Add to playlist')),
+          if (_view == _View.playlists)
+            const PopupMenuItem(
+              value: 'remove',
+              child: Text('Remove from playlist'),
+            ),
+          if (_view == _View.queue && queue.current?.path != song.path)
+            const PopupMenuItem(
+              value: 'dequeue',
+              child: Text('Remove from queue'),
+            ),
+        ];
+        if (grid) {
+          Future<void> openMenu(Offset point) async {
+            final overlay =
+                Overlay.of(context).context.findRenderObject()! as RenderBox;
+            final result = await showMenu<String>(
+              context: context,
+              position: RelativeRect.fromRect(
+                overlay.globalToLocal(point) & Size.zero,
+                Offset.zero & overlay.size,
+              ),
+              items: [
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: Text('Edit Metadata'),
+                ),
+                ...options(),
               ],
             );
+            if (context.mounted && result != null) handle(result);
           }
-          if (showGroups) {
-            final name = names[index - 1];
-            return ListTile(
-              leading: Icon(switch (_view) {
-                _View.artists => Icons.person_outline,
-                _View.albums => Icons.album_outlined,
-                _ => Icons.queue_music,
-              }),
-              title: Text(name),
-              subtitle: Text('${groups[name]!.length} tracks'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _show(_view, name),
-            );
-          }
-          final song = songs[index - 1];
-          return MediaMenu(
-            edit: () => widget.org?.edit(
-              context,
-              'music',
+
+          return GestureDetector(
+            onLongPressStart: (d) => openMenu(d.globalPosition),
+            onSecondaryTapUp: (d) => openMenu(d.globalPosition),
+            child: ArtworkTile(
               song.path,
-              mediaFields(song),
+              'music',
+              song.displayName,
+              onTap: play,
             ),
-            child: Card(
-              color: Colors.white,
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 6),
-              child: ListTile(
-                leading: Icon(
-                  queue.current?.path == song.path
-                      ? Icons.equalizer
-                      : Icons.music_note_outlined,
-                  color: const Color(0xFF617E3E),
-                ),
-                title: Text(
-                  song.displayName,
+          );
+        }
+        return MediaMenu(
+          edit: edit,
+          child: Card(
+            color: Colors.white,
+            elevation: 0,
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              leading: Stack(
+                children: [
+                  Artwork(song.path, 'music'),
+                  if (queue.current?.path == song.path)
+                    const Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: ColoredBox(
+                        color: Colors.white,
+                        child: Icon(Icons.equalizer, color: Color(0xff617e3e)),
+                      ),
+                    ),
+                ],
+              ),
+              title: Text(
+                song.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Tooltip(
+                message: song.path,
+                child: Text(
+                  song.artist == null && song.album == null
+                      ? song.path
+                      : '${song.artistName} · ${song.albumName}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: Tooltip(
-                  message: song.path,
-                  child: Text(
-                    song.artist == null && song.album == null
-                        ? song.path
-                        : '${song.artistName} · ${song.albumName}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                onTap: () {
-                  if (_view == _View.queue) {
-                    queue.jump(source.indexOf(song));
-                  } else {
-                    widget.onPlay(song, songs);
-                  }
-                },
-                trailing: PopupMenuButton<String>(
-                  tooltip: 'Song options',
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'add':
-                        _add(song);
-                      case 'next':
-                        queue.playNext(song);
-                      case 'remove':
-                        queue.removeFromPlaylist(_group!, song);
-                      case 'dequeue':
-                        queue.removeFromQueue(song);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    if (queue.current?.path != song.path)
-                      const PopupMenuItem(
-                        value: 'next',
-                        child: Text('Play next'),
-                      ),
-                    const PopupMenuItem(
-                      value: 'add',
-                      child: Text('Add to playlist'),
-                    ),
-                    if (_view == _View.playlists)
-                      const PopupMenuItem(
-                        value: 'remove',
-                        child: Text('Remove from playlist'),
-                      ),
-                    if (_view == _View.queue &&
-                        queue.current?.path != song.path)
-                      const PopupMenuItem(
-                        value: 'dequeue',
-                        child: Text('Remove from queue'),
-                      ),
-                  ],
-                ),
+              ),
+              onTap: play,
+              trailing: PopupMenuButton<String>(
+                tooltip: 'Song options',
+                onSelected: handle,
+                itemBuilder: (_) => options(),
               ),
             ),
-          );
-        },
+          ),
+        );
+      }
+
+      return CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(inset, 22, inset, 0),
+            sliver: SliverToBoxAdapter(child: row(context, 0)),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 38),
+            sliver: grid
+                ? SliverGrid.builder(
+                    gridDelegate: artworkLayout('music'),
+                    itemCount: count,
+                    itemBuilder: (ctx, i) => row(ctx, i + 1),
+                  )
+                : SliverList.builder(
+                    itemCount: count,
+                    itemBuilder: (ctx, i) => row(ctx, i + 1),
+                  ),
+          ),
+        ],
       );
     },
   );
+}
+
+Future<bool> addTracksToPlaylist(
+  BuildContext context,
+  MusicQueue queue,
+  List<LibraryMediaFile> tracks,
+) async {
+  String name = '';
+  final selected = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Add to playlist'),
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final list in queue.playlists)
+                ListTile(
+                  leading: const Icon(Icons.queue_music),
+                  title: Text(list),
+                  onTap: () => Navigator.pop(context, list),
+                ),
+              TextField(
+                autofocus: queue.playlists.isEmpty,
+                decoration: const InputDecoration(
+                  labelText: 'New playlist name',
+                ),
+                onChanged: (value) => name = value.trim(),
+                onSubmitted: (_) {
+                  if (name.isNotEmpty) Navigator.pop(context, name);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (name.isNotEmpty) Navigator.pop(context, name);
+          },
+          child: const Text('Create and add'),
+        ),
+      ],
+    ),
+  );
+  if (selected == null || !context.mounted) return false;
+  queue.addTracks(selected, tracks);
+  ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text('Saved to $selected')));
+  return true;
 }

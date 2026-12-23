@@ -1,6 +1,7 @@
 package com.example.poliplay
 
 import android.content.Intent
+import android.os.Build
 import android.view.KeyEvent
 import io.flutter.plugin.common.EventChannel
 import io.flutter.embedding.android.FlutterActivity
@@ -34,8 +35,53 @@ class MainActivity : FlutterActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private var diagnostics: MethodChannel? = null
+    private var incoming: MethodChannel? = null
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incoming?.invokeMethod("available", null)
+    }
+
+    private fun takeFile(): Map<String, String>? {
+        val source = intent
+        if (source.action != Intent.ACTION_VIEW) return null
+        val uri = source.data ?: return null
+        setIntent(Intent(this, MainActivity::class.java))
+        if (uri.scheme != "content") return null
+        val type = source.type?.substringBefore('/') ?: return null
+        if (type != "audio" && type != "video") return null
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment ?: type
+        return mapOf("path" to uri.toString(), "name" to name, "type" to type)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        diagnostics = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "poliplay/diagnostics")
+        diagnostics?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "device" -> result.success("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                "share" -> {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, call.arguments as String)
+                    }
+                    try {
+                        startActivity(Intent.createChooser(send, "Share PoliPlay diagnostics"))
+                        result.success(null)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.error("unavailable", "Sharing unavailable", null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+        incoming = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "poliplay/open")
+        incoming?.setMethodCallHandler { _, result -> result.success(takeFile()) }
         readerChannel = EventChannel(flutterEngine.dartExecutor.binaryMessenger, "poliplay/reader_keys")
         readerChannel?.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { turns = events }
@@ -48,6 +94,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        diagnostics?.setMethodCallHandler(null)
+        diagnostics = null
+        incoming?.setMethodCallHandler(null)
+        incoming = null
         readerChannel?.setStreamHandler(null)
         readerChannel = null
         turns = null

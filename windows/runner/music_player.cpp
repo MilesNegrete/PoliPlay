@@ -4,6 +4,8 @@
 #include <flutter/standard_method_codec.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Storage.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <vector>
 #include <winrt/Windows.Storage.FileProperties.h>
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Media.Audio.h>
@@ -42,6 +44,28 @@ winrt::fire_and_forget ReadTags(std::string path,
   result->Success(Value(tags));
 }
 
+winrt::fire_and_forget ReadArtwork(
+    std::string path, std::unique_ptr<flutter::MethodResult<Value>> result) {
+  using namespace winrt::Windows::Storage;
+  using namespace winrt::Windows::Storage::FileProperties;
+  EncodableMap artwork;
+  try {
+    auto file = co_await StorageFile::GetFileFromPathAsync(winrt::to_hstring(path));
+    auto thumbnail = co_await file.GetThumbnailAsync(ThumbnailMode::SingleItem, 384);
+    if (thumbnail && thumbnail.Type() == ThumbnailType::Image &&
+        thumbnail.Size() > 0 && thumbnail.Size() <= 4194304) {
+      Streams::DataReader reader(thumbnail.GetInputStreamAt(0));
+      auto length = co_await reader.LoadAsync(static_cast<uint32_t>(thumbnail.Size()));
+      std::vector<uint8_t> bytes(length);
+      reader.ReadBytes(bytes);
+      artwork[Value("bytes")] = Value(std::move(bytes));
+    }
+  } catch (const winrt::hresult_error&) {
+    // The system has no thumbnail provider for some media formats.
+  }
+  result->Success(Value(artwork));
+}
+
 class MusicPlayer {
  public:
   explicit MusicPlayer(HWND window) : window_(window) {}
@@ -54,6 +78,10 @@ class MusicPlayer {
                            ? std::get_if<EncodableMap>(call.arguments())
                            : nullptr;
     try {
+      if (method == "artwork" && args) {
+        ReadArtwork(std::get<std::string>(args->at(Value("path"))), std::move(result));
+        return;
+      }
       if (method == "tags" && args) {
         ReadTags(std::get<std::string>(args->at(Value("path"))), std::move(result));
         return;
@@ -64,6 +92,9 @@ class MusicPlayer {
           Open(path, *args);
         } else {
           ApplySettings(player_, *args);
+        }
+        if (player_ && args->count(Value("speed"))) {
+          player_.PlaybackSession().PlaybackRate(std::get<double>(args->at(Value("speed"))));
         }
       } else if (method == "speed" && player_ && args) {
         player_.PlaybackSession().PlaybackRate(std::get<double>(args->at(Value("speed"))));

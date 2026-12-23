@@ -1,12 +1,34 @@
+import 'diagnostics.dart';
+import 'artwork.dart';
+
 import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show mapEquals, listEquals;
 
 import 'media_scanner.dart';
 import 'music_queue.dart';
+
+Future<bool?> chooseResume(BuildContext context, String title, String detail) =>
+    showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text('Continue from $detail?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Start over'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Resume'),
+          ),
+        ],
+      ),
+    );
 
 // Keep playback outside the navigator so changing routes never reopens a song.
 class MusicShell extends StatefulWidget {
@@ -27,32 +49,58 @@ class _MusicShellState extends State<MusicShell> {
     super.dispose();
   }
 
+  final navigator = GlobalKey<NavigatorState>();
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Expanded(
-        child: RepaintBoundary(
-          child: Navigator(
-            onGenerateRoute: (settings) => MaterialPageRoute<void>(
-              settings: settings,
-              builder: (_) => widget.builder(queue),
-            ),
-          ),
-        ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: queue,
+    child: Navigator(
+      key: navigator,
+      onGenerateRoute: (settings) => MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => widget.builder(queue),
       ),
-      ListenableBuilder(
-        listenable: queue,
-        builder: (_, _) => queue.current == null || queue.suspended
-            ? const SizedBox.shrink()
-            : ColoredBox(
-                color: const Color(0xFF18201D),
-                child: SafeArea(
-                  top: false,
-                  child: MusicPlayerPage.banner(queue: queue),
+    ),
+    builder: (_, child) {
+      final full =
+          queue.fullScreen && queue.current != null && !queue.suspended;
+      return PopScope(
+        canPop: !full,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && full) queue.toggleFullScreen();
+        },
+        child: Column(
+          children: [
+            Expanded(
+              child: OverflowBox(
+                minHeight: full ? MediaQuery.sizeOf(context).height : null,
+                maxHeight: full ? MediaQuery.sizeOf(context).height : null,
+                child: Offstage(
+                  offstage: full,
+                  child: NavigatorPopHandler<Object?>(
+                    enabled: !full,
+                    onPopWithResult: (_) {
+                      if (!full) navigator.currentState?.maybePop();
+                    },
+                    child: child!,
+                  ),
                 ),
               ),
-      ),
-    ],
+            ),
+            if (queue.current != null && !queue.suspended)
+              SizedBox(
+                height: full ? MediaQuery.sizeOf(context).height : null,
+                child: ColoredBox(
+                  color: const Color(0xFF18201D),
+                  child: SafeArea(
+                    top: full,
+                    child: MusicPlayerPage.banner(queue: queue),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -77,7 +125,18 @@ class MusicPlayerPage extends StatefulWidget {
 class _MusicPlayerPageState extends State<MusicPlayerPage> {
   static final _channel = playbackChannel;
 
-  ({double volume, bool muted, bool loop})? _lastSettings;
+  ({double volume, bool muted, bool loop, MusicRepeatMode repeat})?
+  _lastSettings;
+
+  List<String> _paths = [];
+  Map<String, Object> _playlist() {
+    final order = widget.queue!.order;
+    _paths = order.map((f) => f.path).toList();
+    return {
+      'paths': _paths,
+      'titles': order.map((f) => f.displayName).toList(),
+    };
+  }
 
   Map<String, Object> _settings() {
     final queue = widget.queue!;
@@ -85,21 +144,26 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       volume: queue.volume,
       muted: queue.muted,
       loop: queue.replayOnEnd,
+      repeat: queue.repeat,
     );
     return {
       'volume': queue.volume,
       'muted': queue.muted,
       'loop': queue.replayOnEnd,
+      'repeatAll': queue.repeat == MusicRepeatMode.all,
     };
   }
 
   Future<void> _open() => _command('open', {
+    if (Platform.isAndroid && widget.queue != null) ..._playlist(),
+    if (widget.queue?.startOffset case final offset?) 'offset': offset,
     'path': widget.track.path,
     'title': widget.track.displayName,
     if (widget.track.artist != null) 'artist': widget.track.artist!,
     if (widget.track.album != null) 'album': widget.track.album!,
     if (widget.queue != null) 'restore': widget.queue!.restorePaused,
     if (widget.queue != null) ..._settings(),
+    'speed': widget.queue?.speed ?? 1.0,
   });
 
   @override
@@ -107,9 +171,18 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     super.didUpdateWidget(oldWidget);
     _syncPolling();
     final queue = widget.queue;
+    if (Platform.isAndroid &&
+        queue != null &&
+        !listEquals(_paths, queue.order.map((f) => f.path).toList())) {
+      unawaited(_command('playlist', _playlist()));
+    }
     if (queue != null && queue.playRequest != _lastPlayRequest) {
       _lastPlayRequest = queue.playRequest;
-      unawaited(_command('play'));
+      if (Platform.isAndroid) {
+        unawaited(_open());
+      } else {
+        unawaited(_command('play'));
+      }
     }
     if (queue != null &&
         _lastSettings !=
@@ -117,6 +190,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               volume: queue.volume,
               muted: queue.muted,
               loop: queue.replayOnEnd,
+              repeat: queue.repeat,
             )) {
       unawaited(_command('settings', _settings()));
     }
@@ -146,6 +220,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   Map<Object?, Object?> _state = const {};
   bool _pending = false;
   bool _opened = false;
+  bool _started = false;
   String? _commandError;
   double? _seekPreview;
 
@@ -162,7 +237,8 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   }
 
   void _syncPolling() {
-    if (widget.queue?.reading == true || widget.queue?.collapsed == true) {
+    if (widget.queue?.fullScreen != true &&
+        (widget.queue?.reading == true || widget.queue?.collapsed == true)) {
       _timer?.cancel();
       _timer = null;
       return;
@@ -196,13 +272,24 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         name,
         args,
       );
-      if (!mounted || widget.queue?.suspended == true ||
+      if (!mounted ||
+          widget.queue?.suspended == true ||
           (widget.queue != null &&
               widget.queue!.current?.path != widget.track.path)) {
         return;
       }
-      if (name == 'state' && _commandError == null && mapEquals(_state, state)) {
+      if (Platform.isAndroid &&
+          (name == 'state' || name == 'open') &&
+          widget.queue?.followPlayback(state?['path'] as String?) == true) {
         return;
+      }
+      if (name == 'state' &&
+          _commandError == null &&
+          mapEquals(_state, state)) {
+        return;
+      }
+      if (state?['error'] != null && _state['error'] != state?['error']) {
+        diagnosticLog.record(DiagnosticEvent.music);
       }
       final finished =
           name != 'stop' &&
@@ -210,6 +297,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
           state?['ended'] == true &&
           _state['ended'] != true;
       setState(() {
+        if (state?['playing'] == true || name == 'seek') _started = true;
         _state = state ?? const {};
         _opened = true;
         _commandError = null;
@@ -229,6 +317,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         }
       }
     } on PlatformException catch (error) {
+      if (_commandError == null) {
+        diagnosticLog.record(DiagnosticEvent.audioCommand);
+      }
       if (mounted) {
         setState(() => _commandError = error.message ?? 'Playback failed.');
       }
@@ -274,10 +365,25 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     );
     final VoidCallback? toggle = loading && error == null
         ? null
-        : () {
+        : () async {
             if (!current || error != null) {
               unawaited(_open());
             } else {
+              if (Platform.isAndroid &&
+                  !_started &&
+                  !playing &&
+                  !ended &&
+                  position >= 1000 &&
+                  widget.queue?.restorePaused == true) {
+                final resume = await chooseResume(
+                  context,
+                  widget.track.displayName,
+                  _time(position),
+                );
+                if (!mounted || resume == null) return;
+                if (!resume) await _command('seek', {'position': 0});
+                if (!mounted) return;
+              }
               unawaited(_command(playing ? 'pause' : 'play'));
             }
           };
@@ -392,7 +498,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
           queue.collapsed ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
         ),
       );
-      if (queue.collapsed) {
+      if (queue.collapsed && !queue.fullScreen) {
         return Material(
           color: const Color(0xFF18201D),
           child: Row(
@@ -487,9 +593,89 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
             onPressed: () => unawaited(_command('stop')),
             icon: const Icon(Icons.stop_rounded),
           ),
-          collapse,
+          if (!queue.fullScreen)
+            IconButton(
+              tooltip: 'Full screen',
+              color: Colors.white,
+              onPressed: queue.toggleFullScreen,
+              icon: const Icon(Icons.fullscreen),
+            ),
+          if (!queue.fullScreen) collapse,
         ],
       );
+      final speed = PopupMenuButton<double>(
+        tooltip: 'Playback speed',
+        initialValue: queue.speed,
+        onSelected: (v) async {
+          await _command('speed', {'speed': v});
+          if (mounted && _commandError == null) queue.speed = v;
+        },
+        itemBuilder: (_) => [
+          for (final v in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+            PopupMenuItem(value: v, child: Text('$v×')),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text('${queue.speed}×', style: const TextStyle(color: green)),
+        ),
+      );
+      if (queue.fullScreen) {
+        return Material(
+          color: const Color(0xFF18201D),
+          child: DefaultTextStyle(
+            style: const TextStyle(color: Colors.white70),
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 540),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Minimize player',
+                            onPressed: queue.toggleFullScreen,
+                            icon: const Icon(
+                              Icons.keyboard_arrow_down,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const Spacer(),
+                          speed,
+                        ],
+                      ),
+                      Artwork(
+                        widget.track.path,
+                        'music',
+                        size: width.clamp(180, 420) * .65,
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        widget.track.displayName,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                      Text(
+                        [?widget.track.artist, ?widget.track.album].join(' · '),
+                      ),
+                      const SizedBox(height: 24),
+                      timeline,
+                      FittedBox(fit: BoxFit.scaleDown, child: controls),
+                      volume,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       return Material(
         color: const Color(0xFF18201D),
         child: DefaultTextStyle(
@@ -513,12 +699,20 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                       const SizedBox(width: 12),
                     ],
                     Expanded(child: title),
+                    speed,
                     const SizedBox(width: 12),
                     if (!compact && !queue.reading) ...[
                       Expanded(flex: 2, child: timeline),
                       const SizedBox(width: 24),
                     ],
-                    if (!narrow) controls,
+                    if (!narrow)
+                      Flexible(
+                        flex: 3,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: controls,
+                        ),
+                      ),
                     if (!compact || narrow) volume,
                   ],
                 ),

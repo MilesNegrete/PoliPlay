@@ -1,6 +1,12 @@
+import 'diagnostics.dart';
+import 'catalog.dart';
+import 'artwork.dart';
 import 'organization.dart';
 
 import 'dart:async';
+
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -77,6 +83,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   _Section _section = _Section.home;
+  bool _sidebarCollapsed = false;
   late final org = Organization(
     _libraryStore.organizationFile,
     () {
@@ -93,8 +100,244 @@ class _HomePageState extends State<HomePage> {
     },
   );
   List<EpubBook> get editions => _books.map(org.book).toList();
+  Set<String>? selection;
+  List<_Section> get sections => _Section.values
+      .where((v) => v == _Section.home || !org.hiddenSections.contains(v.name))
+      .toList();
+  Future<void> manageSections() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: const Text('Library sections'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in _Section.values.skip(1))
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(item.label),
+                    value: sections.contains(item),
+                    onChanged: (show) {
+                      if (show == true) {
+                        org.hiddenSections.remove(item.name);
+                      } else {
+                        org.hiddenSections.add(item.name);
+                      }
+                      if (!sections.contains(_section)) {
+                        _selectNav(_Section.home);
+                      }
+                      org.save();
+                      update(() {});
+                    },
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool get audioSection =>
+      _section == _Section.music || _section == _Section.podcasts;
+  String get mediaKey => audioSection ? 'music' : _section.name;
+  bool podcast(LibraryMediaFile f) {
+    final override = org.data['music:${f.path}']?['Podcast'];
+    if (override != null) return override == 'true';
+    final folder =
+        f.folder ??
+        (f.path.startsWith('content://')
+            ? Uri.tryParse(f.path)?.pathSegments.lastOrNull
+            : f.path);
+    return RegExp(
+      r'(^|[/:])podcasts?(/|$)',
+      caseSensitive: false,
+    ).hasMatch((folder ?? '').replaceAll(String.fromCharCode(92), '/'));
+  }
+
+  List<LibraryMediaFile> get selectable =>
+      (audioSection
+              ? _songs.where(
+                  (f) => podcast(f) == (_section == _Section.podcasts),
+                )
+              : _mediaFiles.where((f) => f.kind == MediaKind.video))
+          .where((f) => org.visible(mediaKey, f.path))
+          .toList();
+  bool get _scrollsInternally =>
+      selection != null ||
+      !_isScanning &&
+          !_isLoadingLibrary &&
+          switch (_section) {
+            _Section.books => _books.isNotEmpty,
+            _Section.video =>
+              _mediaFiles.any((f) => f.kind == MediaKind.video) ||
+                  org.filters.containsKey('video'),
+            _Section.music ||
+            _Section.podcasts => widget.queue != null && _songs.isNotEmpty,
+            _ => false,
+          };
+  void toggleBook(String path) => setState(() {
+    final paths = selection ??= {};
+    if (!paths.add(path)) paths.remove(path);
+  });
   Widget shelfBar() {
-    final kind = _section.name;
+    final selected = selection;
+    if (selected != null && _section != _Section.books) {
+      final files = selectable;
+      return Row(
+        children: [
+          IconButton(
+            tooltip: 'Cancel selection',
+            onPressed: () => setState(() => selection = null),
+            icon: const Icon(Icons.close),
+          ),
+          Expanded(
+            child: Text(
+              '${selected.length} selected',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          TextButton(
+            onPressed: () =>
+                setState(() => selected.addAll(files.map((f) => f.path))),
+            child: const Text('Select all'),
+          ),
+          PopupMenuButton<String>(
+            enabled: selected.isNotEmpty,
+            tooltip: 'Selected media',
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'shelf', child: Text('Add to Shelf')),
+              if (audioSection) ...[
+                PopupMenuItem(
+                  value: 'move',
+                  child: Text(
+                    _section == _Section.music
+                        ? 'Move to Podcasts'
+                        : 'Move to Music',
+                  ),
+                ),
+                if (widget.queue != null)
+                  const PopupMenuItem(
+                    value: 'playlist',
+                    child: Text('Add to playlist'),
+                  ),
+                if (widget.queue != null)
+                  const PopupMenuItem(
+                    value: 'play',
+                    child: Text('Play selected'),
+                  ),
+              ],
+            ],
+            onSelected: (action) async {
+              if (action == 'shelf') {
+                if (!await org.batch(
+                  context,
+                  [],
+                  selected,
+                  'Shelf',
+                  kind: mediaKey,
+                )) {
+                  return;
+                }
+              } else if (action == 'move') {
+                for (final path in selected) {
+                  (org.data['music:$path'] ??= {})['Podcast'] =
+                      (_section == _Section.music).toString();
+                }
+                org.save();
+              } else {
+                final tracks = files
+                    .where((f) => selected.contains(f.path))
+                    .toList();
+                if (action == 'playlist') {
+                  if (!await addTracksToPlaylist(
+                    context,
+                    widget.queue!,
+                    tracks,
+                  )) {
+                    return;
+                  }
+                } else {
+                  await _openMediaFile(tracks.first, from: tracks);
+                }
+              }
+              if (mounted) setState(() => selection = null);
+            },
+          ),
+        ],
+      );
+    }
+    if (selected != null) {
+      return Row(
+        children: [
+          IconButton(
+            tooltip: 'Cancel selection',
+            onPressed: () => setState(() => selection = null),
+            icon: const Icon(Icons.close),
+          ),
+          Expanded(
+            child: Text(
+              '${selected.length} selected',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          TextButton(
+            onPressed: () => setState(
+              () => selected.addAll(
+                (editions.where((b) => org.visible('books', b.path)).toList()
+                      ..sort(org.compareBooks))
+                    .map((b) => b.path),
+              ),
+            ),
+            child: const Text('Select all'),
+          ),
+          PopupMenuButton<String>(
+            enabled: selected.isNotEmpty,
+            tooltip: 'Add selected books',
+            icon: const Icon(Icons.playlist_add),
+            itemBuilder: (_) => [
+              if (selected.length == 1)
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: Text('Edit Metadata'),
+                ),
+              for (final field in ['Series', 'Shelf'])
+                PopupMenuItem(value: field, child: Text('Add to $field')),
+            ],
+            onSelected: (field) async {
+              if (field == 'edit') {
+                final books = editions;
+                final book = books.firstWhere((b) => b.path == selected.single);
+                await org.edit(context, 'books', book.path, {
+                  'Title': book.title,
+                  'Author': book.author ?? '',
+                  'Series': book.fields['series'] ?? '',
+                }, books: books);
+                if (mounted) setState(() => selection = null);
+                return;
+              }
+              if (await org.batch(context, editions, selected, field) &&
+                  mounted) {
+                setState(() => selection = null);
+              }
+            },
+          ),
+        ],
+      );
+    }
+
+    final kind = mediaKey;
+    final grid = org.artworkViews.contains(kind);
     final names = org.choices(kind, 'Shelf');
     final filter = org.filters[kind];
     return Padding(
@@ -126,27 +369,41 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           if (_section == _Section.books)
-            PopupMenuButton<bool>(
+            PopupMenuButton<String>(
               tooltip: 'Sort books',
-              initialValue: org.bySeries,
+              initialValue: org.sort,
               onSelected: (v) {
-                org.bySeries = v;
+                org.sort = v;
                 org.save();
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: false, child: Text('Sort by title')),
-                PopupMenuItem(value: true, child: Text('Sort by series')),
+              itemBuilder: (_) => [
+                for (final sort in Organization.sorts)
+                  PopupMenuItem(value: sort, child: Text('Sort by $sort')),
               ],
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   children: [
                     const Icon(Icons.sort),
-                    const SizedBox(width: 6),
-                    Text(org.bySeries ? 'Series' : 'Title'),
+                    if (MediaQuery.sizeOf(context).width >= 430) ...[
+                      const SizedBox(width: 6),
+                      Text(org.sort),
+                    ],
                   ],
                 ),
               ),
+            ),
+          if (const {
+            _Section.books,
+            _Section.music,
+            _Section.video,
+          }.contains(_section))
+            IconButton(
+              tooltip: grid ? 'Show list' : 'Show artwork only',
+              icon: Icon(
+                grid ? Icons.view_list_outlined : Icons.grid_view_rounded,
+              ),
+              onPressed: () => org.toggleArtwork(kind),
             ),
         ],
       ),
@@ -212,11 +469,18 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     widget.queue?.addListener(_trackChanged);
     unawaited(_historyReady);
-    _restoreLibrary();
+    _restoreLibrary().then((_) {
+      if (!mounted || !(Platform.isAndroid || Platform.isIOS)) return;
+      _incoming.setMethodCallHandler((_) => _receive());
+      _receive();
+    });
   }
 
   @override
   void dispose() {
+    if (Platform.isAndroid || Platform.isIOS) {
+      _incoming.setMethodCallHandler(null);
+    }
     widget.queue?.removeListener(_trackChanged);
     _player.dispose();
     super.dispose();
@@ -241,87 +505,161 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
+    final width =
+        MediaQuery.sizeOf(context).width -
+        MediaQuery.paddingOf(context).horizontal;
     final compact = width < 760;
-    return Scaffold(
-      body: SafeArea(
-        child: Row(
-          children: [
-            if (!compact)
-              _SideNavigation(selected: _section, onSelect: _selectNav),
-            Expanded(
-              child: Column(
-                children: [
-                  _TopBar(
-                    compact: compact,
-                    title: _section.label,
-                    addSeries: _section == _Section.books && _books.isNotEmpty
-                        ? () => org.addSeries(context, editions)
-                        : null,
-                    onScanFolder: _scanFolder,
+    final sidebar = !compact && !_sidebarCollapsed;
+    return PopScope(
+      canPop: selection == null && _section == _Section.home,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop &&
+            ModalRoute.of(context)?.willHandlePopInternally == true) {
+          Navigator.pop(context);
+          return;
+        }
+        if (!didPop) {
+          setState(() {
+            if (selection != null) {
+              selection = null;
+            } else {
+              _section = _Section.home;
+            }
+          });
+        }
+      },
+      child: Scaffold(
+        drawer: compact && Platform.isAndroid
+            ? Drawer(
+                child: SafeArea(
+                  child: Builder(
+                    builder: (ctx) => _SideNavigation(
+                      sections: sections,
+                      selected: _section,
+                      onSelect: (v) {
+                        Navigator.pop(ctx);
+                        _selectNav(v);
+                      },
+                    ),
                   ),
-                  if (_section != _Section.home &&
-                      _section != _Section.audiobooks)
-                    shelfBar(),
-                  Expanded(
-                    child:
-                        _section == _Section.music &&
-                            widget.queue != null &&
-                            _songs.isNotEmpty
-                        ? Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 1440),
-                              child: _sectionBody(),
-                            ),
-                          )
-                        : SingleChildScrollView(
-                            key: PageStorageKey(_section),
-                            padding: EdgeInsets.fromLTRB(
-                              compact ? 20 : 38,
-                              22,
-                              compact ? 20 : 38,
-                              38,
-                            ),
-                            child: Center(
+                ),
+              )
+            : null,
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (sidebar)
+                _SideNavigation(
+                  sections: sections,
+                  selected: _section,
+                  onSelect: _selectNav,
+                ),
+              Expanded(
+                key: const ValueKey('library-content'),
+                child: Column(
+                  children: [
+                    _TopBar(
+                      sidebar: sidebar,
+                      toggleSidebar: () => setState(
+                        () => _sidebarCollapsed = !_sidebarCollapsed,
+                      ),
+                      diagnostics: _showDiagnostics,
+                      compact: compact,
+                      title: _section.label,
+                      transfer: transfer,
+                      manage: manageSections,
+                      selectBooks:
+                          (_section == _Section.books && _books.isNotEmpty ||
+                              (audioSection || _section == _Section.video) &&
+                                  selectable.isNotEmpty)
+                          ? () => setState(() => selection = {})
+                          : null,
+                      onScanFolder: _scanFolder,
+                    ),
+                    if (_section != _Section.home &&
+                        _section != _Section.audiobooks)
+                      shelfBar(),
+                    Expanded(
+                      child: _scrollsInternally
+                          ? Center(
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
                                   maxWidth: 1440,
                                 ),
                                 child: _sectionBody(),
                               ),
+                            )
+                          : SingleChildScrollView(
+                              key: PageStorageKey(_section),
+                              padding: EdgeInsets.fromLTRB(
+                                compact ? 20 : 38,
+                                22,
+                                compact ? 20 : 38,
+                                38,
+                              ),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 1440,
+                                  ),
+                                  child: _sectionBody(),
+                                ),
+                              ),
                             ),
-                          ),
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+        bottomNavigationBar:
+            compact && !Platform.isAndroid && sections.length > 1
+            ? NavigationBar(
+                labelBehavior: width < 480
+                    ? NavigationDestinationLabelBehavior.onlyShowSelected
+                    : NavigationDestinationLabelBehavior.alwaysShow,
+                selectedIndex: sections.indexOf(_section),
+                onDestinationSelected: (index) => _selectNav(sections[index]),
+                backgroundColor: _paper,
+                destinations: [
+                  for (final section in sections)
+                    NavigationDestination(
+                      icon: Icon(section.icon),
+                      label: section.label,
+                    ),
+                ],
+              )
+            : null,
       ),
-      bottomNavigationBar: compact
-          ? NavigationBar(
-              labelBehavior: width < 480
-                  ? NavigationDestinationLabelBehavior.onlyShowSelected
-                  : NavigationDestinationLabelBehavior.alwaysShow,
-              selectedIndex: _section.index,
-              onDestinationSelected: (index) =>
-                  _selectNav(_Section.values[index]),
-              backgroundColor: _paper,
-              destinations: [
-                for (final section in _Section.values)
-                  NavigationDestination(
-                    icon: Icon(section.icon),
-                    label: section.label,
-                  ),
-              ],
-            )
-          : null,
     );
   }
 
-  void _selectNav(_Section section) => setState(() => _section = section);
+  void _selectNav(_Section section) => setState(() {
+    selection = null;
+    _section = sections.contains(section) ? section : _Section.home;
+  });
 
   Widget _sectionBody() {
+    if (selection != null && _section != _Section.books) {
+      final files = selectable;
+      return ListView.builder(
+        itemCount: files.length,
+        itemBuilder: (_, i) {
+          final f = files[i];
+          return CheckboxListTile(
+            value: selection!.contains(f.path),
+            onChanged: (_) => toggleBook(f.path),
+            title: Text(org.title(mediaKey, f.path, f.displayName)),
+            subtitle: Text(
+              f.folder ?? f.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          );
+        },
+      );
+    }
     if (_section == _Section.notes) {
       return NotesLibrary(
         org: org,
@@ -343,7 +681,13 @@ class _HomePageState extends State<HomePage> {
     }
     if (_isScanning || _isLoadingLibrary) return const _ScanningLibrary();
     if (_section == _Section.books && _books.isNotEmpty) {
-      return _BookList(org: org, books: editions, onOpen: _openBook);
+      return _BookList(
+        selection: selection,
+        toggle: toggleBook,
+        org: org,
+        books: editions,
+        onOpen: _openBook,
+      );
     }
     if (_section == _Section.pictures && _photos.isNotEmpty) {
       return _PhotoGrid(
@@ -363,14 +707,12 @@ class _HomePageState extends State<HomePage> {
       return AudiobookView(
         editions: editions,
         player: _player,
-        files: _mediaFiles,
+        files: [
+          for (final f in _mediaFiles)
+            _shelf.contains(f) ? org.song(f, kind: 'audiobooks') : f,
+        ],
         classify: _classify,
-        onStart: (book) {
-          _rememberSelection(
-            _ContinueItem(kind: 'audiobook', path: book.id, title: book.title),
-          );
-          _player.start(book);
-        },
+        onStart: _startBook,
       );
     }
     if (_section == _Section.video) {
@@ -389,9 +731,10 @@ class _HomePageState extends State<HomePage> {
           if (videos[path] case final file?) file,
       ];
       if (videos.isNotEmpty || org.filters.containsKey('video')) {
-        return Column(
-          children: [
-            if (recent.isNotEmpty)
+        return CustomScrollView(
+          key: PageStorageKey('videos-${org.artworkViews.contains('video')}'),
+          slivers: [
+            if (recent.isNotEmpty && !org.artworkViews.contains('video'))
               _MediaFileList(
                 org: org,
                 title: 'Continue Watching',
@@ -411,14 +754,21 @@ class _HomePageState extends State<HomePage> {
         );
       }
     }
-    if (_section == _Section.music) {
-      final songs = _songs.where((f) => org.visible('music', f.path)).toList();
+    if (audioSection) {
+      final songs = selectable;
+      if (songs.isEmpty && _section == _Section.podcasts) {
+        return const Center(
+          child: Text(
+            'Scan a Podcasts folder or choose Select in Music to move episodes here.',
+          ),
+        );
+      }
       if (_songs.isNotEmpty) {
         final queue = widget.queue;
         if (queue == null) {
           return _MediaFileList(
             org: org,
-            title: 'Music',
+            title: _section.label,
             files: songs,
             kind: MediaKind.music,
             onOpen: _openMediaFile,
@@ -695,11 +1045,42 @@ class _HomePageState extends State<HomePage> {
     ).push(MaterialPageRoute<void>(builder: (_) => PhotoViewer(photo: photo)));
   }
 
+  static const _incoming = MethodChannel('poliplay/open');
+  Future<void> _receive() async {
+    final item = await _incoming.invokeMapMethod<String, String>('take');
+    if (!mounted || item == null) return;
+    Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    final file = LibraryMediaFile(
+      path: item['path']!,
+      name: item['name']!,
+      kind: item['type'] == 'video' ? MediaKind.video : MediaKind.music,
+    );
+    await _openMediaFile(file, from: [file]);
+  }
+
+  Future<void> _startBook(AudioBook book) async {
+    final mark = _shelf.resume(book);
+    if (Platform.isAndroid && (mark.index > 0 || mark.offset > 0)) {
+      final resume = await chooseResume(
+        context,
+        book.title,
+        'part ${mark.index + 1} at ${Duration(milliseconds: mark.offset).toString().split(".").first}',
+      );
+      if (!mounted || resume == null) return;
+      if (!resume) _shelf.finish(book);
+    }
+    _rememberSelection(
+      _ContinueItem(kind: 'audiobook', path: book.id, title: book.title),
+    );
+    await _player.start(book);
+  }
+
   Future<void> _openMediaFile(
     LibraryMediaFile file, {
     List<LibraryMediaFile>? from,
   }) async {
-    if (file.kind == MediaKind.video) {
+    if (file.kind == MediaKind.video || Platform.isIOS) {
       await _historyReady;
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (_player.book != null) {
@@ -717,10 +1098,38 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final playInBanner = widget.queue != null && file.kind == MediaKind.music;
+    int? offset;
+    if (Platform.isAndroid && playInBanner) {
+      try {
+        final mark =
+            await playbackChannel.invokeMethod<int>('bookmark', {
+              'path': file.path,
+            }) ??
+            0;
+        if (!mounted) return;
+        if (mark >= 1000) {
+          final resume = await chooseResume(
+            context,
+            file.displayName,
+            Duration(milliseconds: mark).toString().split('.').first,
+          );
+          if (!mounted || resume == null) return;
+          offset = resume ? mark : 0;
+        }
+      } on PlatformException catch (e) {
+        debugPrint('Audio bookmark unavailable: $e');
+      }
+    }
     final saved = _rememberSelection(
       _ContinueItem(kind: file.kind.name, path: file.path, title: file.name),
     );
-    if (playInBanner) widget.queue!.select(file, from: from);
+    if (playInBanner) {
+      widget.queue!.select(
+        file,
+        from: from ?? (audioSection ? selectable : [file]),
+        offset: offset,
+      );
+    }
     await saved;
     if (!mounted || playInBanner) return;
     if (Platform.isAndroid && file.kind == MediaKind.music) {
@@ -783,7 +1192,7 @@ class _HomePageState extends State<HomePage> {
             .where((b) => b.id == selected.path)
             .firstOrNull;
         if (book != null && _player.book?.id != book.id) {
-          await _player.start(book);
+          await _startBook(book);
         }
         break;
       case 'video':
@@ -806,8 +1215,102 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  bool transferring = false;
+  Future<void> transfer(bool importing) async {
+    if (transferring || _isScanning || _isLoadingLibrary) return;
+    transferring = true;
+    Directory? temp;
+    try {
+      final notes = await widget.notesStore.load();
+      final catalog = Catalog(
+        org,
+        _books,
+        _mediaFiles,
+        _photos,
+        notes,
+        _shelf.contains,
+      );
+      String message;
+      if (importing) {
+        final picked = await FilePicker.platform.pickFiles();
+        final path = picked?.files.single.path;
+        if (path == null || !mounted) return;
+        final changes = catalog.edits(path);
+        if (changes.isEmpty) {
+          message = 'No changes for matching library items.';
+        } else {
+          final approved = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Import SQLite metadata?'),
+              content: Text(
+                'Update ${changes.length} matching items? Media files and note text will stay unchanged.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Import'),
+                ),
+              ],
+            ),
+          );
+          if (approved != true || !mounted) return;
+          await org.importChanges(changes);
+          message = 'Updated ${changes.length} items.';
+        }
+      } else {
+        temp = await Directory.systemTemp.createTemp('poliplay-');
+        final file = File('${temp.path}/catalog.sqlite');
+        catalog.exportTo(file.path);
+        final mobile = Platform.isAndroid || Platform.isIOS;
+        final path = await FilePicker.platform.saveFile(
+          fileName: 'PoliPlay.sqlite',
+          bytes: mobile ? await file.readAsBytes() : null,
+        );
+        if (path == null) return;
+        if (!mobile) await file.copy(path);
+        message = 'Exported ${catalog.items.length} library items.';
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('SQLite transfer failed: $error')),
+        );
+      }
+    } finally {
+      transferring = false;
+      await temp?.delete(recursive: true);
+    }
+  }
+
+  void _showDiagnostics() {
+    final songs = _songs;
+    final episodes = songs.where(podcast).length;
+    final counts = {
+      'Books': _books.length,
+      'Audiobooks': _shelf.books(_mediaFiles).length,
+      'Pictures': _photos.length,
+      'Music': songs.length - episodes,
+      'Podcasts': episodes,
+      'Videos': _mediaFiles.where((f) => f.kind == MediaKind.video).length,
+    };
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(builder: (_) => DiagnosticsPage(counts: counts)),
+    );
+  }
+
   Future<void> _scanFolder() async {
-    if (_isPickingFolder || _isScanning || _isLoadingLibrary) return;
+    if (transferring || _isPickingFolder || _isScanning || _isLoadingLibrary) {
+      return;
+    }
 
     String? folderPath;
     _isPickingFolder = true;
@@ -819,6 +1322,7 @@ class _HomePageState extends State<HomePage> {
               initialDirectory: _scannedFolderPath,
             );
     } catch (error) {
+      diagnosticLog.record(DiagnosticEvent.folderPickerFailed);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not open the folder picker: $error')),
@@ -830,9 +1334,13 @@ class _HomePageState extends State<HomePage> {
     if (folderPath == null || !mounted) return;
 
     setState(() {
+      selection = null;
+      Artwork.clearCache();
       _isScanning = true;
     });
 
+    final elapsed = Stopwatch()..start();
+    var outcome = DiagnosticEvent.scanCompleted;
     try {
       if (Platform.isAndroid) {
         final folder = await _scanAndroidFolder(folderPath);
@@ -860,6 +1368,7 @@ class _HomePageState extends State<HomePage> {
       try {
         await _libraryStore.save(snapshot);
       } catch (error) {
+        outcome = DiagnosticEvent.scanSaveFailed;
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -869,10 +1378,13 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (error) {
       if (!mounted) return;
+      outcome = DiagnosticEvent.scanFailed;
       setState(() => _isScanning = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not scan this folder: $error')),
       );
+    } finally {
+      diagnosticLog.record(outcome, duration: elapsed.elapsed);
     }
   }
 
@@ -943,6 +1455,7 @@ enum _Section {
   audiobooks('Audiobooks', Icons.headphones_rounded),
   pictures('Pictures', Icons.photo_library_outlined),
   music('Music', Icons.music_note_rounded),
+  podcasts('Podcasts', Icons.podcasts),
   video('Video', Icons.movie_outlined);
 
   const _Section(this.label, this.icon);
@@ -1281,7 +1794,12 @@ class _ContinueCard extends StatelessWidget {
 }
 
 class _SideNavigation extends StatelessWidget {
-  const _SideNavigation({required this.selected, required this.onSelect});
+  const _SideNavigation({
+    required this.sections,
+    required this.selected,
+    required this.onSelect,
+  });
+  final List<_Section> sections;
   final _Section selected;
   final ValueChanged<_Section> onSelect;
 
@@ -1330,7 +1848,7 @@ class _SideNavigation extends StatelessWidget {
             ),
           ),
         ),
-        for (final section in _Section.values)
+        for (final section in sections)
           Padding(
             padding: const EdgeInsets.only(bottom: 5),
             child: _NavButton(
@@ -1388,12 +1906,21 @@ class _NavButton extends StatelessWidget {
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
-    this.addSeries,
+    required this.transfer,
+    required this.sidebar,
+    required this.toggleSidebar,
+    required this.diagnostics,
+    required this.manage,
+    this.selectBooks,
     required this.compact,
     required this.title,
     required this.onScanFolder,
   });
-  final VoidCallback? addSeries;
+  final ValueChanged<bool> transfer;
+  final bool sidebar;
+  final VoidCallback toggleSidebar, diagnostics;
+  final VoidCallback manage;
+  final VoidCallback? selectBooks;
   final bool compact;
   final String title;
   final VoidCallback onScanFolder;
@@ -1409,38 +1936,77 @@ class _TopBar extends StatelessWidget {
     child: Row(
       children: [
         if (compact) ...[
-          const _BrandMark(size: 31),
+          if (Platform.isAndroid)
+            IconButton(
+              tooltip: "Libraries",
+              onPressed: () => Scaffold.of(context).openDrawer(),
+              icon: const Icon(Icons.menu),
+            )
+          else
+            const _BrandMark(size: 31),
           const SizedBox(width: 9),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
           ),
-          const Spacer(),
         ] else ...[
-          Text(title, style: const TextStyle(color: _muted, fontSize: 13)),
+          IconButton(
+            tooltip: sidebar ? 'Hide sidebar' : 'Show sidebar',
+            icon: Icon(sidebar ? Icons.menu_open : Icons.menu),
+            onPressed: toggleSidebar,
+          ),
+          Flexible(
+            child: Text(
+              title,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _muted, fontSize: 13),
+            ),
+          ),
           const Spacer(),
         ],
         PopupMenuButton<String>(
           tooltip: 'More options',
           onSelected: (value) {
-            if (value == 'series') addSeries?.call();
+            if (value == 'diagnostics') diagnostics();
+            if (value == 'sections') manage();
+            if (value == 'select') selectBooks?.call();
             if (value == 'scan') onScanFolder();
+            if (value == 'import' || value == 'export') {
+              transfer(value == 'import');
+            }
           },
           itemBuilder: (context) => [
-            if (addSeries != null)
-              const PopupMenuItem(
-                value: 'series',
-                child: Text('Add book to series'),
-              ),
+            const PopupMenuItem(
+              value: "sections",
+              child: Text("Library sections"),
+            ),
+            if (selectBooks != null)
+              const PopupMenuItem(value: 'select', child: Text('Select')),
             const PopupMenuItem(
               value: 'scan',
               child: Row(
                 children: [
                   Icon(Icons.folder_open_outlined),
                   SizedBox(width: 12),
-                  Text('Scan folder for all media'),
+                  Flexible(child: Text('Scan folder for all media')),
                 ],
               ),
+            ),
+            const PopupMenuItem(
+              value: 'diagnostics',
+              child: Text('Diagnostics'),
+            ),
+            const PopupMenuItem(
+              value: 'export',
+              child: Text('Export SQLite database'),
+            ),
+            const PopupMenuItem(
+              value: 'import',
+              child: Text('Import SQLite database'),
             ),
           ],
         ),
@@ -1520,7 +2086,11 @@ class _ScanningLibrary extends StatelessWidget {
 
 class _BookList extends StatelessWidget {
   final Organization org;
+  final Set<String>? selection;
+  final ValueChanged<String> toggle;
   const _BookList({
+    required this.selection,
+    required this.toggle,
     required this.org,
     required this.books,
     required this.onOpen,
@@ -1537,13 +2107,37 @@ class _BookList extends StatelessWidget {
       if (name != null) (groups[name] ??= []).add(b);
     }
     final visible = sorted.where((b) => org.visible('books', b.path)).toList();
-    if (!org.bySeries) {
-      visible.sort(
-        (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+    visible.sort(org.compareBooks);
+    void edit(EpubBook book) => org.edit(context, 'books', book.path, {
+      'Title': book.title,
+      'Author': book.author ?? '',
+      'Series': book.fields['series'] ?? '',
+    }, books: books);
+    if (org.artworkViews.contains('books') && visible.isNotEmpty) {
+      return GridView.builder(
+        key: const PageStorageKey('book-art'),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 38),
+        gridDelegate: artworkLayout('books'),
+        itemCount: visible.length,
+        itemBuilder: (_, i) {
+          final book = visible[i];
+          return MediaMenu(
+            select: () => toggle(book.path),
+            edit: () => edit(book),
+            child: ArtworkTile(
+              book.path,
+              book.format,
+              book.title,
+              selected: selection?.contains(book.path),
+              onTap: () => selection == null ? onOpen(book) : toggle(book.path),
+            ),
+          );
+        },
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return ListView(
+      key: const PageStorageKey('books'),
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 38),
       children: [
         Text(
           '${visible.length} ${visible.length == 1 ? 'book' : 'books'} found',
@@ -1552,11 +2146,8 @@ class _BookList extends StatelessWidget {
         const SizedBox(height: 14),
         for (final book in visible)
           MediaMenu(
-            edit: () => org.edit(context, 'books', book.path, {
-              'Title': book.title,
-              'Author': book.author ?? '',
-              'Series': book.fields['series'] ?? '',
-            }, books: books),
+            select: () => toggle(book.path),
+            edit: () => selection == null ? edit(book) : toggle(book.path),
             child: Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Material(
@@ -1564,7 +2155,8 @@ class _BookList extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => onOpen(book),
+                  onTap: () =>
+                      selection == null ? onOpen(book) : toggle(book.path),
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -1573,11 +2165,18 @@ class _BookList extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.menu_book_outlined,
-                          color: Color(0xFF617E3E),
-                          size: 26,
-                        ),
+                        Artwork(book.path, book.format, size: 42),
+                        if (selection != null)
+                          Checkbox(
+                            value: selection!.contains(book.path),
+                            onChanged: (_) => toggle(book.path),
+                          )
+                        else
+                          IconButton(
+                            tooltip: 'Edit Metadata',
+                            onPressed: () => edit(book),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -1627,7 +2226,10 @@ class _BookList extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        if (groups[book.fields['series']] case final members?)
+                        if (selection != null)
+                          const SizedBox.shrink()
+                        else if (groups[book.fields['series']]
+                            case final members?)
                           Column(
                             children: [
                               for (final d in [-1, 1])
@@ -1871,9 +2473,42 @@ class _MediaFileList extends StatelessWidget {
   final ValueChanged<LibraryMediaFile> onOpen;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
+  Widget build(BuildContext context) {
+    if (org.artworkViews.contains(kind.name) && files.isNotEmpty) {
+      Widget tile(BuildContext context, int index) {
+        final file = files[index];
+        return MediaMenu(
+          edit: () =>
+              org.edit(context, kind.name, file.path, mediaFields(file)),
+          child: ArtworkTile(
+            file.path,
+            kind.name,
+            file.displayName,
+            onTap: () => onOpen(file),
+          ),
+        );
+      }
+
+      final layout = artworkLayout(kind.name);
+      if (kind == MediaKind.video) {
+        return SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 38),
+          sliver: SliverGrid.builder(
+            gridDelegate: layout,
+            itemCount: files.length,
+            itemBuilder: tile,
+          ),
+        );
+      }
+      return GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: layout,
+        itemCount: files.length,
+        itemBuilder: tile,
+      );
+    }
+    final rows = <Widget>[
       Text(
         '${files.length} ${files.length == 1 ? (kind == MediaKind.video ? 'video' : 'music file') : (kind == MediaKind.video ? 'videos' : 'music files')}',
         style: const TextStyle(color: _muted, fontSize: 13),
@@ -1908,13 +2543,7 @@ class _MediaFileList extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        kind == MediaKind.video
-                            ? Icons.movie_outlined
-                            : Icons.music_note_outlined,
-                        color: const Color(0xFF617E3E),
-                        size: 24,
-                      ),
+                      Artwork(file.path, kind.name),
                       const SizedBox(width: 13),
                       Expanded(
                         child: Column(
@@ -1952,8 +2581,15 @@ class _MediaFileList extends StatelessWidget {
             ),
           ),
         ),
-    ],
-  );
+    ];
+    if (kind == MediaKind.video) {
+      return SliverPadding(
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
+        sliver: SliverList.list(children: rows),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+  }
 }
 
 class _BrandMark extends StatelessWidget {

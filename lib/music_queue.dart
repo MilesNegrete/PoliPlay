@@ -14,6 +14,19 @@ class MusicQueue extends ChangeNotifier {
   final _playlists = <String, List<String>>{};
   LibraryMediaFile? _current;
   int _index = -1;
+  double _speed = 1;
+  double get speed => _speed;
+  set speed(double value) {
+    _speed = value;
+    _changed();
+  }
+
+  bool fullScreen = false;
+  void toggleFullScreen() {
+    fullScreen = !fullScreen;
+    notifyListeners();
+  }
+
   bool _shuffle = false;
   MusicRepeatMode _repeat = MusicRepeatMode.off;
   double _volume = 1;
@@ -24,6 +37,8 @@ class MusicQueue extends ChangeNotifier {
   bool get suspended => _suspended;
 
   void suspendForBook() {
+    fullScreen = false;
+    startOffset = null;
     _suspended = true;
     _restorePaused = true;
     notifyListeners();
@@ -48,8 +63,10 @@ class MusicQueue extends ChangeNotifier {
   bool get restorePaused => _restorePaused;
   List<LibraryMediaFile> get order => List.unmodifiable(_order);
   List<String> get playlists => _playlists.keys.toList()..sort();
-  List<LibraryMediaFile> playlist(String name) => _resolve(_playlists[name] ?? []);
-  List<LibraryMediaFile> _resolve(Iterable<String> paths) => paths.map((p) => _library[p]).nonNulls.toList();
+  List<LibraryMediaFile> playlist(String name) =>
+      _resolve(_playlists[name] ?? []);
+  List<LibraryMediaFile> _resolve(Iterable<String> paths) =>
+      paths.map((p) => _library[p]).nonNulls.toList();
 
   void setReading(bool value) {
     _reading = value;
@@ -79,7 +96,8 @@ class MusicQueue extends ChangeNotifier {
   bool get hasPrevious => _index >= 0 && (_index > 0 || _wrap);
   bool get hasNext => _index >= 0 && (_index + 1 < _order.length || _wrap);
   bool get replayOnEnd =>
-      _repeat == MusicRepeatMode.one || (_repeat == MusicRepeatMode.all && _order.length == 1 && _index == 0);
+      _repeat == MusicRepeatMode.one ||
+      (_repeat == MusicRepeatMode.all && _order.length == 1 && _index == 0);
 
   void setLibrary(List<LibraryMediaFile> library) {
     _library = {
@@ -98,7 +116,13 @@ class MusicQueue extends ChangeNotifier {
     notifyListeners();
   }
 
-  void select(LibraryMediaFile song, {List<LibraryMediaFile>? from}) {
+  int? startOffset;
+  void select(
+    LibraryMediaFile song, {
+    List<LibraryMediaFile>? from,
+    int? offset,
+  }) {
+    startOffset = offset;
     _suspended = false;
     _restorePaused = false;
     _playRequest++;
@@ -126,8 +150,20 @@ class MusicQueue extends ChangeNotifier {
   }
 
   void cycleRepeat() {
-    _repeat = MusicRepeatMode.values[(_repeat.index + 1) % MusicRepeatMode.values.length];
+    _repeat = MusicRepeatMode
+        .values[(_repeat.index + 1) % MusicRepeatMode.values.length];
     _changed();
+  }
+
+  bool followPlayback(String? path) {
+    final index = _order.indexWhere((f) => f.path == path);
+    if (index < 0 || index == _index) return false;
+    startOffset = null;
+    _index = index;
+    _current = _order[index];
+    _restorePaused = true;
+    _changed();
+    return true;
   }
 
   void previous() {
@@ -139,6 +175,7 @@ class MusicQueue extends ChangeNotifier {
   }
 
   void jump(int index) {
+    startOffset = null;
     _suspended = false;
     _restorePaused = false;
     _playRequest++;
@@ -169,9 +206,14 @@ class MusicQueue extends ChangeNotifier {
     _changed();
   }
 
-  void addToPlaylist(String name, LibraryMediaFile song) {
-    final list = _playlists.putIfAbsent(name, () => []);
-    if (!list.contains(song.path)) list.add(song.path);
+  void addToPlaylist(String name, LibraryMediaFile song) =>
+      addTracks(name, [song]);
+
+  void addTracks(String name, List<LibraryMediaFile> tracks) {
+    _playlists[name] = {
+      ...?_playlists[name],
+      for (final song in tracks) song.path,
+    }.toList();
     _changed();
   }
 
@@ -186,6 +228,7 @@ class MusicQueue extends ChangeNotifier {
   }
 
   void stop() {
+    fullScreen = false;
     _current = null;
     _index = -1;
     _suspended = false;
@@ -199,13 +242,16 @@ class MusicQueue extends ChangeNotifier {
     _file = file;
     if (!await file.exists()) return;
     final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    if (data['version'] != 1) throw const FormatException('Unknown music queue version');
+    if (data['version'] != 1) {
+      throw const FormatException('Unknown music queue version');
+    }
     for (final entry in (data['playlists'] as Map).entries) {
       _playlists[entry.key as String] = List<String>.from(entry.value as List);
     }
     _shuffle = data['shuffle'] == true;
     _repeat = MusicRepeatMode.values.byName(data['repeat'] as String);
     _collapsed = data['collapsed'] == true;
+    _speed = (data['speed'] as num?)?.toDouble().clamp(.5, 2.0) ?? 1;
     _volume = (data['volume'] as num).toDouble().clamp(0.0, 1.0);
     _muted = data['muted'] == true;
     _songs = _resolve(List<String>.from(data['songs'] as List));
@@ -239,6 +285,7 @@ class MusicQueue extends ChangeNotifier {
             'repeat': repeat.name,
             'collapsed': collapsed,
             'volume': volume,
+            'speed': speed,
             'muted': muted,
           });
           final temp = File('${file.path}.tmp');

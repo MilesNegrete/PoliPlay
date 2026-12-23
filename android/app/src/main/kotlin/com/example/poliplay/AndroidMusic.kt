@@ -20,7 +20,7 @@ internal class AndroidMusic(private val context: Context, private val refresh: (
     private var connection: ListenableFuture<MediaController>? = null
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("open", "state", "play", "pause", "seek", "stop", "settings", "speed")) {
+        if (call.method !in setOf("playlist", "bookmark", "open", "state", "play", "pause", "seek", "stop", "settings", "speed")) {
             result.notImplemented()
             return
         }
@@ -34,7 +34,7 @@ internal class AndroidMusic(private val context: Context, private val refresh: (
                         override fun onEvents(player: Player, events: Player.Events) {
                             if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,
                                     Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAYER_ERROR,
-                                    Player.EVENT_POSITION_DISCONTINUITY)) refresh()
+                                    Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) refresh()
                         }
                     })
                 }
@@ -47,27 +47,51 @@ internal class AndroidMusic(private val context: Context, private val refresh: (
                     player.volume = if (call.argument<Boolean>("muted") == true) 0f
                         else call.argument<Number>("volume")?.toFloat()?.coerceIn(0f, 1f) ?: 1f
                     player.repeatMode = if (call.argument<Boolean>("loop") == true)
-                        Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                        Player.REPEAT_MODE_ONE else if (call.argument<Boolean>("repeatAll") == true)
+                        Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
                 }
                 if (call.method == "open" || call.method == "speed") {
                     player.setPlaybackSpeed(call.argument<Number>("speed")?.toFloat() ?: 1f)
                 }
                 when (call.method) {
-                    "open" -> {
+                    "bookmark" -> {
                         val path = requireNotNull(call.argument<String>("path"))
-                        val title = requireNotNull(call.argument<String>("title"))
-                        if (player.currentMediaItem?.mediaId != path || player.playerError != null) {
-                            val uri = if (path.startsWith("content://")) Uri.parse(path) else Uri.fromFile(File(path))
-                            player.setMediaItem(MediaItem.Builder()
-                                .setMediaId(path)
-                                .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-                                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-                                .build())
-                            player.prepare()
-                            player.playWhenReady = call.argument<Boolean>("restore") != true
-                        } else if (call.argument<Boolean>("restore") != true) {
-                            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
-                            player.play()
+                        result.success(if (player.currentMediaItem?.mediaId == path)
+                            (if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition)
+                            else context.getSharedPreferences("audio", Context.MODE_PRIVATE).getLong(path, 0L))
+                        return@addListener
+                    }
+                    "open", "playlist" -> {
+                        val update = call.method == "playlist"
+                        val current = player.currentMediaItem?.mediaId
+                        val requested = call.argument<String>("path") ?: current
+                        val paths = call.argument<List<String>>("paths").orEmpty()
+                        val titles = call.argument<List<String>>("titles").orEmpty()
+                        val restore = call.argument<Boolean>("restore") == true
+                        val path = if (restore && current != null && current in paths) current else requested
+                        if (path != null && (!update || path in paths)) {
+                            val order = if (path in paths) paths else listOf(path)
+                            val same = current == path && player.playerError == null
+                            val matches = same && player.mediaItemCount == order.size &&
+                                order.indices.all { player.getMediaItemAt(it).mediaId == order[it] }
+                            if (!matches) {
+                                val items = order.mapIndexed { i, id ->
+                                    val uri = if (id.startsWith("content://")) Uri.parse(id) else Uri.fromFile(File(id))
+                                    MediaItem.Builder().setMediaId(id)
+                                        .setMediaMetadata(MediaMetadata.Builder().setTitle(titles.getOrNull(i) ?: call.argument<String>("title")).build())
+                                        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build()).build()
+                                }
+                                val offset = call.argument<Number>("offset")?.toLong() ?: if (same) player.currentPosition else if (restore && paths.isNotEmpty())
+                                    context.getSharedPreferences("audio", Context.MODE_PRIVATE).getLong(path, 0L) else 0L
+                                val play = if (same && (restore || update)) player.playWhenReady else !restore && !update
+                                player.setMediaItems(items, order.indexOf(path), offset)
+                                player.prepare()
+                                player.playWhenReady = play
+                            } else if (!restore && !update) {
+                                val offset = call.argument<Number>("offset")
+                                if (offset != null) player.seekTo(offset.toLong()) else if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                                player.play()
+                            }
                         }
                     }
                     "play" -> {

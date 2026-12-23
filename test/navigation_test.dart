@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/epub_scanner.dart';
 import 'package:poliplay/library_store.dart';
 import 'package:poliplay/main.dart';
+import 'package:poliplay/artwork.dart';
 import 'package:poliplay/notes_library.dart';
 import 'package:poliplay/media_scanner.dart';
 import 'package:poliplay/photo_scanner.dart';
@@ -53,6 +54,89 @@ class _Reader extends ReaderStateStore {
 }
 
 void main() {
+  testWidgets('media selection survives folding and sidebar changes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(820, 880);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          notesStore: _Notes(),
+          libraryStore: _Library(),
+          readerStateStore: _Reader(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.tap(target.first);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Music'));
+    await tap(find.byTooltip('More options'));
+    await tap(find.text('Select'));
+    await tap(find.text('Select all'));
+    await tap(find.byTooltip('Hide sidebar'));
+    expect(find.byTooltip('Show sidebar'), findsOneWidget);
+    for (final width in [360.0, 820.0]) {
+      tester.view.physicalSize = Size(width, 880);
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+    }
+    await tap(find.byTooltip('Show sidebar'));
+    expect(find.text('1 selected'), findsOneWidget);
+  });
+  testWidgets('compact music and video selection and section management', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 840);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          notesStore: _Notes(),
+          libraryStore: _Library(),
+          readerStateStore: _Reader(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.tap(target.first);
+      await tester.pumpAndSettle();
+    }
+
+    for (final section in ['Music', 'Video']) {
+      await tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(section),
+        ),
+      );
+      await tap(find.byTooltip('More options'));
+      await tap(find.text('Select'));
+      await tap(find.text('Select all'));
+      expect(find.text('1 selected'), findsOneWidget);
+      await tap(find.byType(CheckboxListTile));
+      expect(find.text('0 selected'), findsOneWidget);
+      await tap(find.byTooltip('Cancel selection'));
+    }
+    await tap(find.byTooltip('More options'));
+    await tap(find.text('Library sections'));
+    await tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Video'),
+      ),
+    );
+    await tap(find.text('Done'));
+    expect(find.text('Your home'), findsOneWidget);
+    expect(find.text('Video'), findsNothing);
+  });
   for (final width in [1280.0, 600.0]) {
     testWidgets('Media navigation at width $width', (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -101,6 +185,21 @@ void main() {
             find.text(item),
             item == section.value ? findsOneWidget : findsNothing,
           );
+        }
+        if (['Books', 'Music', 'Video'].contains(section.key)) {
+          await tester.tap(find.byTooltip('Show artwork only'));
+          await tester.pumpAndSettle();
+          expect(find.byType(ArtworkTile), findsOneWidget);
+          if (section.key == 'Books') {
+            await tester.longPress(find.byType(ArtworkTile));
+            await tester.pumpAndSettle();
+            expect(find.text('1 selected'), findsOneWidget);
+            await tester.tap(find.byTooltip('Cancel selection'));
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(find.byTooltip('Show list'));
+          await tester.pumpAndSettle();
+          expect(find.byType(ArtworkTile), findsNothing);
         }
       }
     });

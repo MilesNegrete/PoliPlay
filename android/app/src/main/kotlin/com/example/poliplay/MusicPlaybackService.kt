@@ -1,6 +1,9 @@
 package com.example.poliplay
 
 import android.app.PendingIntent
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.Player
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -17,6 +20,22 @@ import com.google.common.util.concurrent.ListenableFuture
 class MusicPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
 
+    private val handler = Handler(Looper.getMainLooper())
+    private fun save(id: String?, position: Long) {
+        if (id == null) return
+        val edit = getSharedPreferences("audio", MODE_PRIVATE).edit()
+        if (position < 1000) edit.remove(id) else edit.putLong(id, position)
+        edit.apply()
+    }
+    private val checkpoint = object : Runnable {
+        override fun run() {
+            session?.player?.let {
+                if (it.isPlaying) save(it.currentMediaItem?.mediaId, it.currentPosition)
+            }
+            handler.postDelayed(this, 5000)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val audio = AudioAttributes.Builder()
@@ -28,6 +47,19 @@ class MusicPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ||
+                    oldPosition.mediaItem?.mediaId != newPosition.mediaItem?.mediaId) {
+                    save(oldPosition.mediaItem?.mediaId, if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) 0 else oldPosition.positionMs)
+                }
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) save(player.currentMediaItem?.mediaId,
+                    if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition)
+            }
+        })
+        handler.post(checkpoint)
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
@@ -58,6 +90,7 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        handler.removeCallbacks(checkpoint)
         session?.let {
             it.player.release()
             it.release()

@@ -13,6 +13,7 @@ import AVFoundation
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    SceneDelegate.registerFiles(engineBridge.applicationRegistrar.messenger())
     FlutterEventChannel(
       name: "poliplay/reader_keys",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()

@@ -16,6 +16,7 @@ import java.util.concurrent.Executors
 
 internal class AndroidLibrary(private val activity: Activity) {
     private val resolver = activity.contentResolver
+    private val images = Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
     private var pickerResult: MethodChannel.Result? = null
     private val pickerRequestCode = 55103
@@ -26,6 +27,45 @@ internal class AndroidLibrary(private val activity: Activity) {
             "pickFolder" -> pickFolder(call.argument<String>("initialUri"), result)
             "listFiles" -> background(result) {
                 listFiles(Uri.parse(requireNotNull(call.argument<String>("uri"))))
+            }
+            "artwork" -> background(result, images) {
+                val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
+                val bitmap = when (call.argument<String>("kind")) {
+                    "pdf" -> resolver.openFileDescriptor(uri, "r")?.use { fd ->
+                        android.graphics.pdf.PdfRenderer(fd).use { pdf ->
+                            pdf.openPage(0).use { page ->
+                                val height = (256.0 * page.height / page.width).toInt().coerceIn(1, 768)
+                                android.graphics.Bitmap.createBitmap(256, height, android.graphics.Bitmap.Config.ARGB_8888).also {
+                                    it.eraseColor(android.graphics.Color.WHITE)
+                                    page.render(it, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                }
+                            }
+                        }
+                    }
+                    "music", "video" -> {
+                        val reader = MediaMetadataRetriever()
+                        try {
+                            reader.setDataSource(activity, uri)
+                            if (call.argument<String>("kind") == "music") {
+                                reader.embeddedPicture?.let { data ->
+                                    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, options)
+                                    options.inJustDecodeBounds = false
+                                    options.inSampleSize = maxOf(1, maxOf(options.outWidth, options.outHeight) / 512)
+                                    android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, options)
+                                }
+                            } else if (Build.VERSION.SDK_INT >= 27) {
+                                reader.getScaledFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 240)
+                            } else reader.frameAtTime
+                        } finally { reader.release() }
+                    }
+                    else -> null
+                }
+                if (bitmap == null) byteArrayOf() else java.io.ByteArrayOutputStream().use {
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 84, it)
+                    bitmap.recycle()
+                    it.toByteArray()
+                }
             }
             "duration" -> background(result) {
                 val reader = MediaMetadataRetriever()
@@ -175,8 +215,8 @@ internal class AndroidLibrary(private val activity: Activity) {
         }
     }
 
-    private fun background(result: MethodChannel.Result, operation: () -> Any) {
-        worker.execute {
+    private fun background(result: MethodChannel.Result, executor: java.util.concurrent.Executor = worker, operation: () -> Any) {
+        executor.execute {
             try {
                 val value = operation()
                 activity.runOnUiThread { result.success(value) }
@@ -189,6 +229,7 @@ internal class AndroidLibrary(private val activity: Activity) {
     fun close() {
         pickerResult?.success(null)
         pickerResult = null
+        images.shutdown()
         worker.shutdown()
     }
 }

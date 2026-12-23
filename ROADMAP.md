@@ -4,6 +4,24 @@ PoliPlay brings Books, Audiobooks, Music, Video and Photos together. Local files
 
 The Flutter app reads EPUBs, displays photos, indexes local music and plays video, and plays music on Windows and Android. The repository includes Android, Linux, macOS, and Windows runners.
 
+## Beta Readiness
+
+**0.2.0 · Private Android beta** — Start with foldable support and diagnostics. Keep streaming and synchronization outside this milestone.
+
+- [x] **Adaptive navigation.** Show a collapsible sidebar at 760 dp of usable width and a drawer on narrower Android windows. Keep the library mounted across layout changes.
+- [x] **Reader and notes.** Place the two panes on opposite sides of a vertical hinge when both fit. Exercise draft, text selection and media selection continuity in automated resize tests.
+- [x] **Local diagnostics.** Open More options → Diagnostics to review the build, Android model and OS, window metrics, library counts, last scan and up to ten recent issues. Copy, export, share or clear the history. Exclude filenames, paths, note text and stable device identifiers.
+- [ ] **Physical foldable verification.** Confirm continuity of the reading position, scroll offsets, playback, keyboard and drafts on an actual Samsung foldable. Check diagnostics after a failed scan and a playback error.
+- [ ] **Release identity.** Choose the permanent application ID, configure release signing and build a versioned Android App Bundle. Check native libraries on a 16 KB page-size device.
+- [ ] **Protect user data.** Upgrade over a populated installation and confirm notes, highlights, shelves, playlists, permissions and reading and playback positions survive. Exercise moved files, duplicate scans, revoked access and interrupted writes.
+- [ ] **First run and feedback.** Explain offline folder access, show recovery steps for missing media, finalize branding and give testers a feedback destination. Review crash handling and privacy before adding any remote reporting.
+
+**0.2.1 · Samsung validation** — Test cover and inner screens, half-open posture, split screen, floating windows, large text and Samsung Keyboard. Switch screens while editing notes, selecting media, reading and watching video. Run locked-screen playback for 30 minutes, interrupt with a call, disconnect Bluetooth and verify resume after relaunch. Record the build, steps, expected result and actual result with a reviewed diagnostic report.
+
+**0.3.0 · Closed beta** — Test additional devices, accessibility, large libraries and release-mode performance. Resolve reproducible crashes and data loss before expanding the test group. Confirm Play Console testing eligibility.
+
+**1.0 · Play Store** — Complete privacy and Data Safety disclosures, content rating, foreground service declarations, third-party licensing review, screenshots and store listing. Verify installation and upgrades through Play.
+
 ## Foundation
 
 1. **Profile EPUB reading.** Decode the binary trace in `performance.json` or capture a fresh profile-mode trace. Measure frame scheduling, build, layout and paint separately during idle reading, control animations and page turns. Check Galley and surrounding widgets. Aim for no recurring reader frames on a settled static page. Isolate frequent paints and prepare adjacent pages only if measurements justify the memory cost. Cancel stale work after font, theme or viewport changes.
@@ -19,6 +37,17 @@ The Flutter app reads EPUBs, displays photos, indexes local music and plays vide
 7. **Book notes and audio clips.** Deliver the Markdown notebook in stages 7a–7d below. Keep bookmarks and audio clips available independently. Let listeners mark a start and end, preview and adjust the interval, then save a reference to the original recording. Show corresponding text only when a reliable mapping exists.
 8. **Video.** Implemented local playback with fullscreen, seeking, embedded subtitles, audio track selection, speed controls and Continue Watching. Opening video pauses music and preserves the queue. Progress saves every ten seconds during playback and on pause, exit and backgrounding. Closing the player releases its decoder. Device validation remains for codecs, track switching and lifecycle events.
 
+
+## Pre-Streaming Housekeeping 
+- **Mobile Menu Bar** Rather than having the menu bar for all the different libraries at the bottom, have it be a hideable sidebar.
+- **More Sort Options** for books. Sort by author and file location. 
+- **Export/import SQLite Database** export/import the SQLite Database so that users can modify it with scripts or AI or themselves.
+- **batching** enable the user to select multiple books and add them as a series or shelf. Replace the "add book to series" button in the menu and have instead a "select" option with long press with a select all
+- **playback speed for music**
+- **Full screen music player**
+- **Hitting the back button on android closes the app**
+- **Playback speed video on Android does not works.** Always reverts to 1x speed.
+- **DONE!!!!**
 ## Phase 7 — Reading and note-taking
 
 - **7a. Highlight and annotate.** Select a passage, highlight it and add, edit or remove a comment. Save highlights and annotations in a readable Markdown (`.md`) file per book edition. Include stable passage anchors so highlights survive font and window changes. Use SQLite as a rebuildable index for these notes. Preserve external edits and flag conflicting changes before overwriting a file.
@@ -76,6 +105,7 @@ Link an ebook and recording, start listening from a selected passage, stop mid-c
 - **Custom equalizer.** Save sound profiles for music, dialogue and narration.
 - **Ambient reading.** Play background music or environmental sounds while reading.
 - **Photo memories.** Create slideshows from dates, folders or albums.
+- **Migrate Playlist** add playlists from media apps like VLC.
 
 ### Personalization and productivity
 

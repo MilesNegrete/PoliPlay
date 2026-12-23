@@ -1,3 +1,5 @@
+import 'diagnostics.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -344,6 +346,7 @@ class BookPlayer extends ChangeNotifier {
   }
 
   void _fail(Object e) {
+    diagnosticLog.record(DiagnosticEvent.audiobook);
     error = e.toString();
     busy = playing = false;
     _poll?.cancel();

@@ -202,7 +202,7 @@ class LibraryStore {
       basePath =
           environment['APPDATA'] ??
           '${environment['USERPROFILE'] ?? Directory.current.path}/AppData/Roaming';
-    } else if (Platform.isAndroid) {
+    } else if (Platform.isAndroid || Platform.isIOS) {
       basePath = (await getApplicationSupportDirectory()).path;
     } else {
       throw UnsupportedError(

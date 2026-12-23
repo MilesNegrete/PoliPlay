@@ -8,9 +8,25 @@ The front end is built with Flutter. Home shows estimated words read for the sel
 
 ## Shelves and book series
 
-In Books, Notes, Video, Music, or Pictures, right-click an item or long-press it on a touchscreen and choose **Edit Metadata**. Type a new shelf name or pick an existing one. Clear the field to remove the item from its shelf. Use **All shelves** to filter the collection or return to the full list. Each item can have one shelf. Edits are local to PoliPlay and survive rescans at the same path. Changing a note's display title leaves its Markdown intact.
+On Android, tap the menu icon or swipe in from the left to open the library drawer. Back dismisses the current view or selection, then returns to Home.
 
-In Books, use **More options → Add book to series**, enter or choose a series, check the books, and save. New members follow existing books in selection order. Use the arrows beside a book to move it within its series. The sort menu switches between title and series order. Clear **Series** in **Edit Metadata** to remove a book from its series.
+In Books, Music, and Video, tap the grid icon next to the shelf filter to browse artwork only. Tap the list icon to restore details. Each library remembers its view. Missing artwork uses a title tile. Long-press a song for playback and playlist options.
+
+In Books, use the pencil for a single book. Long-press a book or choose **More options → Select** for a batch. Tap more books or use **Select all** for the current shelf. Tap the list with a plus sign, choose **Add to Series** or **Add to Shelf**, and enter or pick a name. Each item has one shelf. New series members follow existing books in selection order. Use the arrows to reorder them. Sort by title, author, series, file location, format, or word count (longest first).
+
+In Notes, Video, Music, and Pictures, long-press or right-click an item and choose **Edit Metadata**. Clear the shelf field to remove an item. Changes survive rescans at the same path. Book covers, embedded song artwork, and video previews are loaded locally when available.
+
+## Editing library metadata in SQLite
+
+Choose **More options → Export SQLite database**. Open the exported file with a SQLite editor or script. The `catalog` table has one row per item. Keep `kind`, `path`, and `original` unchanged so PoliPlay can match each item and detect conflicts. The file includes private titles and paths, so review it before sharing.
+
+- Edit `Title` and `Shelf` for display names and organization. Notes use their edition ID as the path. Note text stays in Markdown.
+- Books also have `Author`, `Series`, numeric `"order"`, and `fields` (a JSON object of string metadata). Use the dedicated columns for title, author, and series. Format and word count are informational.
+- Songs and audiobook tracks include `Artist`, `Album`, and a nonnegative integer `track`.
+
+For example, `UPDATE catalog SET Shelf = 'Favorites' WHERE kind = 'books' AND Author = 'Ursula K. Le Guin';` changes a group of books in one step.
+
+Commit changes and close the database. Choose **More options → Import SQLite database** and confirm the matching item count. Only edited fields on existing items are merged. If the same field changed locally, export a fresh copy and reconcile the edits. Adding or deleting rows does not add or remove files. The export contains metadata only and excludes media, reading history, and playback state.
 
 ## Video
 
@@ -38,6 +54,10 @@ Rescan existing folders to find M4B recordings. Each M4B is a separate book. Pol
 For a multi-file book, put its tracks together in a subfolder such as `Audiobooks/Novel/01.mp3` and `Audiobooks/Novel/02.mp3`. Tracks use embedded track numbers when available, then natural filename order. Use **Classify audio** to move files between Music and Audiobooks without moving them on disk. Use **File order** to rearrange a book.
 
 Select a recording to resume it. **Chapters** jumps to a chapter or file. Tap the speed or skip chips to change them, or set **Sleep timer** to pause after a chosen interval. Whole-book time remaining adjusts to playback speed when all file durations are available. Positions are saved by file and media time, so changing speed or reordering files preserves your place. Starting a recording pauses music and preserves the queue.
+
+## Music playback
+
+Tap the speed label in the player to choose 0.5× through 2×. The full-screen icon expands the current track. Use the down arrow or Android Back to return to the library without restarting playback.
 
 ## Music on Windows
 

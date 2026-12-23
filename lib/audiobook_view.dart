@@ -48,7 +48,7 @@ class _AudiobookViewState extends State<AudiobookView> {
               itemBuilder: (_, i) {
                 final file = audio[i];
                 return CheckboxListTile(
-                  title: Text(file.name),
+                  title: Text(file.displayName),
                   subtitle: Text(
                     file.folder ?? file.path,
                     maxLines: 2,
@@ -96,7 +96,7 @@ class _AudiobookViewState extends State<AudiobookView> {
                 }
 
                 return ListTile(
-                  title: Text(book.files[i].name),
+                  title: Text(book.files[i].displayName),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
