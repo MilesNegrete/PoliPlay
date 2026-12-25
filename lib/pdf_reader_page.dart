@@ -1,9 +1,13 @@
+import 'eink.dart';
+import 'device.dart';
+
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
 import 'book_notes.dart';
 import 'linked_quote.dart';
+import 'local_pdf.dart';
 import 'note_controls.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -125,6 +129,8 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     }
   }
 
+  Duration get _duration =>
+      display.reduced ? Duration.zero : const Duration(milliseconds: 200);
   final controller = PdfViewerController();
   final store = ReaderStateStore();
   String get keyName => 'pdf:${widget.source}';
@@ -146,7 +152,9 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   void _turn(int direction) {
     if (!controller.isReady) return;
     final target = page + direction;
-    if (target >= 1 && target <= total) controller.goToPage(pageNumber: target);
+    if (target >= 1 && target <= total) {
+      controller.goToPage(duration: _duration, pageNumber: target);
+    }
   }
 
   Future<void> _open() async {
@@ -157,11 +165,15 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     final saved = position is Map ? position['page'] : null;
     if (saved is int && saved > 0) page = saved;
     setState(
-      () => viewer = PdfViewer.file(
-        widget.path,
+      () => viewer = PdfViewer(
+        LocalPdf(widget.path),
         controller: controller,
         initialPageNumber: page,
         params: PdfViewerParams(
+          backgroundColor: display.enabled ? Colors.white : Colors.grey,
+          pageDropShadow: display.enabled
+              ? null
+              : const PdfViewerParams().pageDropShadow,
           textSelectionParams: PdfTextSelectionParams(
             onTextSelectionChange: (s) {
               final active = s.hasSelectedText && s.isCopyAllowed;
@@ -172,7 +184,10 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           ),
           pagePaintCallbacks: [
             (canvas, rect, page) {
-              final paint = Paint()..color = const Color(0x70FFC107);
+              final paint = Paint()
+                ..color = display.monochrome
+                    ? const Color(0x50000000)
+                    : const Color(0x70FFC107);
               for (final box in _marks[page.pageNumber] ?? const <PdfRect>[]) {
                 canvas.drawRect(
                   box.toRectInDocument(page: page, pageRect: rect),
@@ -191,7 +206,11 @@ class _PdfReaderPageState extends State<PdfReaderPage>
               c.viewSize.width,
             );
             if (direction == 0) return false;
-            _turn(direction);
+            _turn(
+              display.device.has(DeviceOption.leftHanded)
+                  ? -direction
+                  : direction,
+            );
             return true;
           },
           errorBannerBuilder: (_, error, stack, ref) => Center(
@@ -238,12 +257,16 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           const ReaderVolumeButton(),
           IconButton(
             tooltip: 'Zoom out',
-            onPressed: total > 0 ? () => controller.zoomDown() : null,
+            onPressed: total > 0
+                ? () => controller.zoomDown(duration: _duration)
+                : null,
             icon: const Icon(Icons.zoom_out),
           ),
           IconButton(
             tooltip: 'Zoom in',
-            onPressed: total > 0 ? () => controller.zoomUp() : null,
+            onPressed: total > 0
+                ? () => controller.zoomUp(duration: _duration)
+                : null,
             icon: const Icon(Icons.zoom_in),
           ),
         ],
@@ -251,9 +274,7 @@ class _PdfReaderPageState extends State<PdfReaderPage>
       body: withMarkdown(
         Column(
           children: [
-            Expanded(
-              child: viewer ?? const Center(child: CircularProgressIndicator()),
-            ),
+            Expanded(child: viewer ?? const Center(child: DisplayLoading())),
             if (total > 0)
               SafeArea(
                 child: Row(
@@ -261,7 +282,10 @@ class _PdfReaderPageState extends State<PdfReaderPage>
                     IconButton(
                       tooltip: 'Previous page',
                       onPressed: page > 1
-                          ? () => controller.goToPage(pageNumber: page - 1)
+                          ? () => controller.goToPage(
+                              duration: _duration,
+                              pageNumber: page - 1,
+                            )
                           : null,
                       icon: const Icon(Icons.chevron_left),
                     ),
@@ -273,15 +297,20 @@ class _PdfReaderPageState extends State<PdfReaderPage>
                         onChanged: total > 1
                             ? (v) => setState(() => page = v.round())
                             : null,
-                        onChangeEnd: (v) =>
-                            controller.goToPage(pageNumber: v.round()),
+                        onChangeEnd: (v) => controller.goToPage(
+                          duration: _duration,
+                          pageNumber: v.round(),
+                        ),
                       ),
                     ),
                     Text('$page / $total'),
                     IconButton(
                       tooltip: 'Next page',
                       onPressed: page < total
-                          ? () => controller.goToPage(pageNumber: page + 1)
+                          ? () => controller.goToPage(
+                              duration: _duration,
+                              pageNumber: page + 1,
+                            )
                           : null,
                       icon: const Icon(Icons.chevron_right),
                     ),

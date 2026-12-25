@@ -1,3 +1,4 @@
+import 'eink.dart';
 import 'artwork.dart';
 import 'organization.dart';
 
@@ -125,11 +126,6 @@ class _MusicLibraryState extends State<MusicLibrary> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Music',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-              ),
-              const SizedBox(height: 12),
               TextField(
                 controller: _search,
                 onChanged: (_) => setState(() {}),
@@ -166,8 +162,10 @@ class _MusicLibraryState extends State<MusicLibrary> {
                         _View.queue => 'Queue',
                       }),
                       selected: _view == view,
-                      showCheckmark: false,
-                      selectedColor: const Color(0xFFB9EF6A),
+                      showCheckmark: display.enabled,
+                      selectedColor: (display.enabled
+                          ? Colors.white
+                          : const Color(0xFFB9EF6A)),
                       onSelected: (_) => _show(view),
                     ),
                 ],
@@ -212,16 +210,39 @@ class _MusicLibraryState extends State<MusicLibrary> {
         }
         if (showGroups) {
           final name = names[index - 1];
-          return ListTile(
-            leading: Icon(switch (_view) {
-              _View.artists => Icons.person_outline,
-              _View.albums => Icons.album_outlined,
-              _ => Icons.queue_music,
-            }),
-            title: Text(name),
-            subtitle: Text('${groups[name]!.length} tracks'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _show(_view, name),
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: (display.enabled
+                        ? Colors.black
+                        : const Color(0xFFECEDE8)),
+                  ),
+                ),
+                leading: Icon(
+                  switch (_view) {
+                    _View.artists => Icons.person_outline,
+                    _View.albums => Icons.album_outlined,
+                    _ => Icons.queue_music,
+                  },
+                  color: (display.enabled
+                      ? Colors.black
+                      : const Color(0xFF617E3E)),
+                ),
+                title: Text(
+                  name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text('${groups[name]!.length} tracks'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _show(_view, name),
+              ),
+            ),
           );
         }
         final song = songs[index - 1];
@@ -299,45 +320,87 @@ class _MusicLibraryState extends State<MusicLibrary> {
         }
         return MediaMenu(
           edit: edit,
-          child: Card(
-            color: Colors.white,
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 6),
-            child: ListTile(
-              leading: Stack(
-                children: [
-                  Artwork(song.path, 'music'),
-                  if (queue.current?.path == song.path)
-                    const Positioned(
-                      bottom: 0,
-                      right: 0,
-                      child: ColoredBox(
-                        color: Colors.white,
-                        child: Icon(Icons.equalizer, color: Color(0xff617e3e)),
-                      ),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: play,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: (display.enabled
+                          ? Colors.black
+                          : const Color(0xFFECEDE8)),
                     ),
-                ],
-              ),
-              title: Text(
-                song.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Tooltip(
-                message: song.path,
-                child: Text(
-                  song.artist == null && song.album == null
-                      ? song.path
-                      : '${song.artistName} · ${song.albumName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  ),
+                  child: Row(
+                    children: [
+                      Stack(
+                        children: [
+                          Artwork(song.path, 'music', size: 48),
+                          if (queue.current?.path == song.path)
+                            const Positioned(
+                              bottom: 0,
+                              right: 0,
+                              child: ColoredBox(
+                                color: Colors.white,
+                                child: Icon(
+                                  Icons.equalizer,
+                                  color: Color(0xff617e3e),
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              song.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: (display.enabled
+                                    ? Colors.black
+                                    : const Color(0xFF18201D)),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Tooltip(
+                              message: song.path,
+                              child: Text(
+                                '${song.artistName} · ${song.albumName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: (display.enabled
+                                      ? Colors.black
+                                      : const Color(0xFF858B85)),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Song options',
+                        onSelected: handle,
+                        itemBuilder: (_) => options(),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              onTap: play,
-              trailing: PopupMenuButton<String>(
-                tooltip: 'Song options',
-                onSelected: handle,
-                itemBuilder: (_) => options(),
               ),
             ),
           ),

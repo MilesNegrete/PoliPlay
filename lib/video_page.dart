@@ -1,3 +1,4 @@
+import 'eink.dart';
 import 'diagnostics.dart';
 
 import 'dart:async';
@@ -15,7 +16,13 @@ import 'video_history.dart';
 const videoLocalizations = DefaultMaterialLocalizations.delegate;
 
 class VideoPage extends StatefulWidget {
-  const VideoPage({super.key, required this.file, required this.history});
+  const VideoPage({
+    super.key,
+    required this.file,
+    required this.history,
+    this.audioOnly = false,
+  });
+  final bool audioOnly;
   final LibraryMediaFile file;
   final VideoHistory history;
 
@@ -44,7 +51,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
     try {
       MediaKit.ensureInitialized();
       final player = _player = Player();
-      _controller = VideoController(player);
+      if (!widget.audioOnly) _controller = VideoController(player);
       _subscriptions.addAll([
         player.stream.position.listen((p) {
           if (p > Duration.zero) _started = true;
@@ -66,7 +73,14 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
         player.stream.error.listen(_fail),
       ]);
       final path = widget.file.path;
-      await player.open(Media(path, start: widget.history.resume(path)));
+      await player.open(
+        Media(path, start: widget.history.resume(path)),
+        play: !widget.audioOnly,
+      );
+      if (widget.audioOnly && mounted) {
+        await player.setVideoTrack(VideoTrack.no());
+        if (mounted) await player.play();
+      }
     } catch (error) {
       _fail(error.toString());
     }
@@ -107,7 +121,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _save();
-      _player?.pause();
+      if (!widget.audioOnly) _player?.pause();
     }
   }
 
@@ -144,16 +158,39 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
         body: Center(child: Text('Unable to play this file.\n$_error')),
       );
     }
-    if (widget.file.kind == MediaKind.music) {
+    if (widget.audioOnly || widget.file.kind == MediaKind.music) {
       return Scaffold(
-        appBar: AppBar(title: Text(widget.file.displayName)),
+        appBar: AppBar(
+          title: Text(widget.file.displayName),
+          actions: [
+            if (widget.audioOnly)
+              IconButton(
+                tooltip: 'Play video',
+                icon: const Icon(Icons.movie_outlined),
+                onPressed: () async {
+                  await player.pause();
+                  await _save();
+                  if (!context.mounted) return;
+                  _started = false;
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          VideoPage(file: widget.file, history: widget.history),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.headphones, size: 80),
               StreamBuilder<Duration>(
-                stream: player.stream.position,
+                stream: player.stream.position.distinct(
+                  (a, b) => display.defer(a.inMilliseconds, b.inMilliseconds),
+                ),
                 builder: (_, snapshot) {
                   final duration = player.state.duration.inMilliseconds;
                   final position = player.state.position;

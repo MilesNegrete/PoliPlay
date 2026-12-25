@@ -1,3 +1,6 @@
+import 'eink.dart';
+import 'device.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -128,7 +131,9 @@ class Artwork extends StatelessWidget {
 
   Future<Uint8List?> get image {
     final key = '$kind:$path';
-    if (_cache.length >= 100 && !_cache.containsKey(key)) {
+    while (_cache.length >=
+            (display.device.has(DeviceOption.lowMemory) ? 20 : 100) &&
+        !_cache.containsKey(key)) {
       _cache.remove(_cache.keys.first);
     }
     return _cache.putIfAbsent(key, () {
@@ -140,6 +145,10 @@ class Artwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(listenable: display, builder: (_, _) => _cover());
+  }
+
+  Widget _cover() {
     final video = kind == 'video', music = kind == 'music';
     final fallback = ColoredBox(
       color: const Color(0xffe5ebdc),
@@ -170,7 +179,10 @@ class Artwork extends StatelessWidget {
               ),
       ),
     );
-    return ClipRRect(
+    if (display.enabled && display.covers == CoverStyle.hidden) {
+      return SizedBox.square(dimension: size, child: fallback);
+    }
+    final art = ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox(
         width: video ? size * 1.6 : size,
@@ -187,12 +199,48 @@ class Artwork extends StatelessWidget {
                 : Image.memory(
                     data,
                     fit: BoxFit.cover,
-                    cacheWidth: (size * 2).round(),
+                    cacheWidth:
+                        (size *
+                                (display.device.has(DeviceOption.lowMemory)
+                                    ? 1
+                                    : 2))
+                            .round(),
                     errorBuilder: (_, _, _) => fallback,
                   );
           },
         ),
       ),
+    );
+    if (!display.enabled) return art;
+    return Container(
+      foregroundDecoration: BoxDecoration(border: Border.all()),
+      child: display.covers == CoverStyle.grayscale
+          ? ColorFiltered(
+              colorFilter: const ColorFilter.matrix([
+                .299,
+                .587,
+                .114,
+                0,
+                0,
+                .299,
+                .587,
+                .114,
+                0,
+                0,
+                .299,
+                .587,
+                .114,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+              ]),
+              child: art,
+            )
+          : art,
     );
   }
 }

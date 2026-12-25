@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'media_scanner.dart';
+import 'video_history.dart';
 
 enum MusicRepeatMode { off, all, one }
 
@@ -107,7 +108,7 @@ class MusicQueue extends ChangeNotifier {
     if (_current == null) {
       _songs = _library.values.toList();
       _order = [..._songs];
-    } else {
+    } else if (_current!.kind != MediaKind.video) {
       _songs = _resolve(_songs.map((s) => s.path));
       _order = _resolve(_order.map((s) => s.path));
       _current = _library[_current!.path] ?? _current;
@@ -116,12 +117,18 @@ class MusicQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  VideoHistory? videoHistory;
+  VoidCallback? showVideo;
   int? startOffset;
   void select(
     LibraryMediaFile song, {
     List<LibraryMediaFile>? from,
     int? offset,
   }) {
+    if (song.kind != MediaKind.video) {
+      videoHistory = null;
+      showVideo = null;
+    }
     startOffset = offset;
     _suspended = false;
     _restorePaused = false;
@@ -230,6 +237,8 @@ class MusicQueue extends ChangeNotifier {
   void stop() {
     fullScreen = false;
     _current = null;
+    videoHistory = null;
+    showVideo = null;
     _index = -1;
     _suspended = false;
     _restorePaused = false;

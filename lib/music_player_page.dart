@@ -1,3 +1,5 @@
+import 'eink.dart';
+import 'device.dart';
 import 'diagnostics.dart';
 import 'artwork.dart';
 
@@ -63,37 +65,92 @@ class _MusicShellState extends State<MusicShell> {
     builder: (_, child) {
       final full =
           queue.fullScreen && queue.current != null && !queue.suspended;
+      context.dependOnInheritedWidgetOfExactType<DisplayScope>();
+      final media = MediaQuery.of(context);
+      final w = media.size.width, h = media.size.height;
+      final hinge = dividingHinge(context);
+      final vertical = hinge != null && hinge.height > hinge.width;
+      final side =
+          full &&
+          !queue.reading &&
+          (vertical && hinge.left >= 320 && w - hinge.right >= 320 ||
+              hinge == null &&
+                  w >= 1000 &&
+                  display.device.resolve(w) == InterfaceLayout.desktop);
+      final stacked =
+          full &&
+          !queue.reading &&
+          hinge != null &&
+          !vertical &&
+          hinge.top >= 240 &&
+          h - hinge.bottom >= 240;
+      final split = side || stacked;
+      final hidden = full && !split;
+      final playerWidth = side
+          ? (hinge == null ? w * .40 : w - hinge.right)
+          : w;
+      final playerHeight = stacked ? h - hinge.bottom : h;
+      final librarySize = Size(
+        side ? (hinge?.left ?? w - playerWidth) : w,
+        stacked ? hinge.top : h,
+      );
       return PopScope(
         canPop: !full,
         onPopInvokedWithResult: (popped, _) {
           if (!popped && full) queue.toggleFullScreen();
         },
-        child: Column(
+        child: Flex(
+          direction: side ? Axis.horizontal : Axis.vertical,
           children: [
             Expanded(
               child: OverflowBox(
-                minHeight: full ? MediaQuery.sizeOf(context).height : null,
-                maxHeight: full ? MediaQuery.sizeOf(context).height : null,
+                minHeight: hidden ? h : null,
+                maxHeight: hidden ? h : null,
                 child: Offstage(
-                  offstage: full,
+                  offstage: hidden,
                   child: NavigatorPopHandler<Object?>(
                     enabled: !full,
                     onPopWithResult: (_) {
                       if (!full) navigator.currentState?.maybePop();
                     },
-                    child: child!,
+                    child: MediaQuery(
+                      data: split
+                          ? media.copyWith(
+                              size: librarySize,
+                              displayFeatures: [],
+                            )
+                          : media,
+                      child: child!,
+                    ),
                   ),
                 ),
               ),
             ),
+            if (split && hinge != null)
+              SizedBox(
+                width: side ? hinge.width : null,
+                height: stacked ? hinge.height : null,
+              ),
             if (queue.current != null && !queue.suspended)
               SizedBox(
-                height: full ? MediaQuery.sizeOf(context).height : null,
-                child: ColoredBox(
-                  color: const Color(0xFF18201D),
-                  child: SafeArea(
-                    top: full,
-                    child: MusicPlayerPage.banner(queue: queue),
+                key: const ValueKey('player-pane'),
+                width: playerWidth,
+                height: full ? playerHeight : null,
+                child: MediaQuery(
+                  data: split
+                      ? media.copyWith(
+                          size: Size(playerWidth, playerHeight),
+                          displayFeatures: [],
+                        )
+                      : media,
+                  child: ColoredBox(
+                    color: display.enabled
+                        ? Colors.black
+                        : const Color(0xFF18201D),
+                    child: SafeArea(
+                      top: full,
+                      child: MusicPlayerPage.banner(queue: queue),
+                    ),
                   ),
                 ),
               ),
@@ -111,8 +168,24 @@ class MusicPlayerPage extends StatefulWidget {
     : track = queue.current!,
       super(key: ValueKey(queue.current!.path));
 
-  static Future<void> pauseForVideo() async {
-    await _MusicPlayerPageState._owner?._command('pause');
+  static void togglePlayback() {
+    final owner = _MusicPlayerPageState._owner;
+    if (owner != null && owner.mounted) {
+      unawaited(
+        owner._command(owner._state['playing'] == true ? 'pause' : 'play'),
+      );
+    }
+  }
+
+  static Future<void> pauseForVideo({bool releaseSoundtrack = false}) async {
+    final owner = _MusicPlayerPageState._owner;
+    if (owner == null) return;
+    await owner._command('pause');
+    if (releaseSoundtrack &&
+        owner.mounted &&
+        owner.widget.track.kind == MediaKind.video) {
+      await owner._command('stop');
+    }
   }
 
   final MusicQueue? queue;
@@ -218,6 +291,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   }
 
   Map<Object?, Object?> _state = const {};
+  int _checkpoint = -1;
   bool _pending = false;
   bool _opened = false;
   bool _started = false;
@@ -237,7 +311,8 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   }
 
   void _syncPolling() {
-    if (widget.queue?.fullScreen != true &&
+    if (widget.track.kind != MediaKind.video &&
+        widget.queue?.fullScreen != true &&
         (widget.queue?.reading == true || widget.queue?.collapsed == true)) {
       _timer?.cancel();
       _timer = null;
@@ -296,6 +371,41 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
           state?['path'] == widget.track.path &&
           state?['ended'] == true &&
           _state['ended'] != true;
+      final positionMs = (state?['position'] as int?) ?? 0;
+      if (widget.track.kind == MediaKind.video &&
+          state?['path'] == widget.track.path &&
+          (name != 'state' ||
+              finished ||
+              _checkpoint != positionMs ~/ 5000 ||
+              state?['playing'] != _state['playing'])) {
+        _checkpoint = positionMs ~/ 5000;
+        await widget.queue?.videoHistory
+            ?.save(
+              widget.track.path,
+              Duration(
+                milliseconds: state?['ended'] == true
+                    ? 0
+                    : (state?['position'] as int?) ?? 0,
+              ),
+            )
+            .catchError((Object e) {
+              debugPrint('Video position unavailable: $e');
+            });
+        if (!mounted) return;
+      }
+      if (name == 'state' &&
+          _commandError == null &&
+          state != null &&
+          display.defer(
+            (_state['position'] as int?) ?? 0,
+            (state['position'] as int?) ?? 0,
+          ) &&
+          mapEquals(
+            {..._state}..remove('position'),
+            {...state}..remove('position'),
+          )) {
+        return;
+      }
       setState(() {
         if (state?['playing'] == true || name == 'seek') _started = true;
         _state = state ?? const {};
@@ -390,7 +500,8 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
 
     final queue = widget.queue;
     if (queue != null) {
-      const green = Color(0xFFB9EF6A);
+      MediaQuery.disableAnimationsOf(context);
+      final green = (display.enabled ? Colors.white : const Color(0xFFB9EF6A));
       final width = MediaQuery.sizeOf(context).width;
       final compact = width < 790;
       final narrow = width < 530;
@@ -477,9 +588,11 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                   child: SliderTheme(
                     data: SliderTheme.of(context).copyWith(
                       activeTrackColor: green,
-                      inactiveTrackColor: Colors.white24,
+                      inactiveTrackColor: display.enabled
+                          ? Colors.white54
+                          : Colors.white24,
                       thumbColor: green,
-                      trackHeight: 3,
+                      trackHeight: display.enabled ? 6 : 3,
                       thumbShape: const RoundSliderThumbShape(
                         enabledThumbRadius: 6,
                       ),
@@ -500,7 +613,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       );
       if (queue.collapsed && !queue.fullScreen) {
         return Material(
-          color: const Color(0xFF18201D),
+          color: (display.enabled ? Colors.black : const Color(0xFF18201D)),
           child: Row(
             children: [
               const SizedBox(width: 12),
@@ -533,12 +646,20 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       final controls = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            tooltip: queue.shuffle ? 'Shuffle: on' : 'Shuffle: off',
-            color: queue.shuffle ? green : Colors.white70,
-            onPressed: queue.toggleShuffle,
-            icon: const Icon(Icons.shuffle_rounded),
-          ),
+          if (widget.track.kind == MediaKind.video)
+            IconButton(
+              tooltip: 'Play video',
+              color: Colors.white,
+              onPressed: queue.showVideo,
+              icon: const Icon(Icons.movie_outlined),
+            )
+          else
+            IconButton(
+              tooltip: queue.shuffle ? 'Shuffle: on' : 'Shuffle: off',
+              color: queue.shuffle ? green : Colors.white70,
+              onPressed: queue.toggleShuffle,
+              icon: const Icon(Icons.shuffle_rounded),
+            ),
           IconButton(
             tooltip: 'Previous track',
             color: Colors.white,
@@ -616,12 +737,12 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         ],
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Text('${queue.speed}×', style: const TextStyle(color: green)),
+          child: Text('${queue.speed}×', style: TextStyle(color: green)),
         ),
       );
       if (queue.fullScreen) {
         return Material(
-          color: const Color(0xFF18201D),
+          color: (display.enabled ? Colors.black : const Color(0xFF18201D)),
           child: DefaultTextStyle(
             style: const TextStyle(color: Colors.white70),
             child: Center(
@@ -677,7 +798,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         );
       }
       return Material(
-        color: const Color(0xFF18201D),
+        color: (display.enabled ? Colors.black : const Color(0xFF18201D)),
         child: DefaultTextStyle(
           style: const TextStyle(color: Colors.white70, fontSize: 13),
           child: Padding(
@@ -691,11 +812,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 Row(
                   children: [
                     if (width >= 960) ...[
-                      const Icon(
-                        Icons.music_note_rounded,
-                        color: green,
-                        size: 28,
-                      ),
+                      Icon(Icons.music_note_rounded, color: green, size: 28),
                       const SizedBox(width: 12),
                     ],
                     Expanded(child: title),
@@ -762,7 +879,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                   textAlign: TextAlign.center,
                 )
               else if (loading)
-                const Center(child: CircularProgressIndicator())
+                const Center(child: DisplayLoading())
               else ...[
                 slider,
                 Row(

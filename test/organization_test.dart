@@ -25,6 +25,7 @@ void main() {
       org.assign(books, {'a', 'b'}, 'Stories');
       org.data['books:a']!['Shelf'] = 'Favorites';
       org.move(books, 1, -1);
+      org.setupDismissed = true;
       org.hiddenSections.add('pictures');
       org.toggleArtwork('books');
       await org.saved;
@@ -34,6 +35,7 @@ void main() {
       expect(sorted.map((b) => b.title), ['Beta', 'Alpha']);
       expect(sorted.every((b) => b.fields['series'] == 'Stories'), isTrue);
       expect(restored.bySeries, isTrue);
+      expect(restored.setupDismissed, isTrue);
       expect(restored.hiddenSections, {'pictures'});
       expect(restored.artworkViews, {'books'});
       restored.filters['books'] = 'Favorites';

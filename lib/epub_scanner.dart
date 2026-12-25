@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'book_metadata.dart';
+import 'media_scanner.dart';
 
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
@@ -93,7 +94,9 @@ class EpubScanner {
       recursive: true,
       followLinks: false,
     )) {
-      if (entity is File && formatOf(entity.path) != null) {
+      if (entity is File &&
+          !isIgnoredLibrarySidecar(entity.path) &&
+          formatOf(entity.path) != null) {
         epubFiles.add(entity);
       }
     }

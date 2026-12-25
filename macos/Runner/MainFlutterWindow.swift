@@ -3,7 +3,7 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   private let audio = MacAudioPlayer()
-  private var libraryFolder: URL?
+  private var libraryFolders: [String: URL] = [:]
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -58,12 +58,18 @@ class MainFlutterWindow: NSWindow {
           let folder = try URL(
             resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
             relativeTo: nil, bookmarkDataIsStale: &stale)
-          guard folder.startAccessingSecurityScopedResource() else {
-            throw CocoaError(.fileReadNoPermission)
+          if self.libraryFolders[folder.path] == nil {
+            guard folder.startAccessingSecurityScopedResource() else {
+              throw CocoaError(.fileReadNoPermission)
+            }
+            self.libraryFolders[folder.path] = folder
           }
-          self.libraryFolder?.stopAccessingSecurityScopedResource()
-          self.libraryFolder = folder
           result(stale)
+        case "release":
+          if let folder = self.libraryFolders.removeValue(forKey: argument) {
+            folder.stopAccessingSecurityScopedResource()
+          }
+          result(nil)
         default:
           result(FlutterMethodNotImplemented)
         }
@@ -75,6 +81,8 @@ class MainFlutterWindow: NSWindow {
   }
 
   deinit {
-    libraryFolder?.stopAccessingSecurityScopedResource()
+    for folder in libraryFolders.values {
+      folder.stopAccessingSecurityScopedResource()
+    }
   }
 }

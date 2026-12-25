@@ -1,3 +1,4 @@
+import 'eink.dart';
 import 'diagnostics.dart';
 
 import 'dart:async';
@@ -171,6 +172,7 @@ class BookPlayer extends ChangeNotifier {
   bool playing = false, busy = false;
   String? error;
   Timer? _poll, _sleep;
+  int? _sleepMinutes;
   DateTime? deadline;
   int _generation = 0;
   int _lastSave = 0;
@@ -369,6 +371,7 @@ class BookPlayer extends ChangeNotifier {
       }
       if (state?['error'] != null) throw StateError(state!['error']);
       _duration(state);
+      final previousChapter = chapter;
       final previousPosition = position;
       final wasPlaying = playing;
       playing = state?['playing'] == true;
@@ -393,6 +396,17 @@ class BookPlayer extends ChangeNotifier {
       }
       if (!playing || name != 'state' || (position - _lastSave).abs() >= 5000) {
         if (_lastSave != position || name != 'state') _save();
+      }
+      final remaining = deadline?.difference(DateTime.now()).inMilliseconds;
+      final minutes = remaining == null ? null : (remaining / 60000).ceil();
+      final sameMinute = minutes == _sleepMinutes;
+      _sleepMinutes = minutes;
+      if (name == 'state' &&
+          wasPlaying == playing &&
+          previousChapter == chapter &&
+          display.defer(previousPosition, position) &&
+          sameMinute) {
+        return;
       }
       notifyListeners();
     } catch (e) {

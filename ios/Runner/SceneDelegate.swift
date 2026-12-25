@@ -6,7 +6,11 @@ class SceneDelegate: FlutterSceneDelegate {
   private static var pending: [String: String]?
   private static var channel: FlutterMethodChannel?
 
+  private static var hingeChannel: FlutterMethodChannel?
+  private static var partial = false
   static func registerFiles(_ messenger: FlutterBinaryMessenger) {
+    hingeChannel = FlutterMethodChannel(name: "poliplay/hinge", binaryMessenger: messenger)
+    hingeChannel?.setMethodCallHandler { _, result in result(partial) }
     channel = FlutterMethodChannel(name: "poliplay/open", binaryMessenger: messenger)
     channel?.setMethodCallHandler { _, result in
       let file = pending
@@ -28,6 +32,17 @@ class SceneDelegate: FlutterSceneDelegate {
   override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                       options connectionOptions: UIScene.ConnectionOptions) {
     super.scene(scene, willConnectTo: session, options: connectionOptions)
+    #if compiler(>=6.3)
+    if #available(iOS 27.1, *), let view = window?.rootViewController?.view {
+      view.addInteraction(UIHingeInteraction { _, update in
+        let partial = update.hinge?.status == .partiallyOpen
+        if partial != Self.partial {
+          Self.partial = partial
+          Self.hingeChannel?.invokeMethod("pose", arguments: partial)
+        }
+      })
+    }
+    #endif
     _ = receive(connectionOptions.urlContexts)
   }
 

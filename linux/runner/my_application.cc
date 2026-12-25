@@ -33,7 +33,13 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "poliplay");
+  gtk_window_set_title(window, "PoliPlay");
+  g_autofree gchar* executable = g_file_read_link("/proc/self/exe", nullptr);
+  if (executable) {
+    g_autofree gchar* root = g_path_get_dirname(executable);
+    g_autofree gchar* icon = g_build_filename(root, "data", "flutter_assets", "Assets", "poliplay.png", nullptr);
+    gtk_window_set_icon_from_file(window, icon, nullptr);
+  }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

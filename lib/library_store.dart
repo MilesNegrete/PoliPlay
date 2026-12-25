@@ -25,6 +25,9 @@ class LibrarySnapshot {
   factory LibrarySnapshot.fromJson(Map<String, dynamic> decoded) {
     final books = (decoded['books'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
+        .where(
+          (item) => !isIgnoredLibrarySidecar(item['path'] as String? ?? ''),
+        )
         .map(
           (item) => EpubBook(
             path: item['path'] as String,
@@ -38,6 +41,11 @@ class LibrarySnapshot {
         .toList();
     final photos = (decoded['photos'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
+        .where(
+          (item) => !isIgnoredLibrarySidecar(
+            item['path'] as String? ?? item['name'] as String? ?? '',
+          ),
+        )
         .map(
           (item) => LibraryPhoto(
             path: item['path'] as String,
@@ -47,6 +55,11 @@ class LibrarySnapshot {
         .toList();
     final mediaFiles = (decoded['mediaFiles'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
+        .where(
+          (item) => !isIgnoredLibrarySidecar(
+            item['path'] as String? ?? item['name'] as String? ?? '',
+          ),
+        )
         .map(
           (item) => LibraryMediaFile(
             path: item['path'] as String,
@@ -130,6 +143,10 @@ class AndroidLibraryIndex {
     'folders': [for (final folder in folders) folder.toJson()],
   };
 
+  AndroidLibraryIndex withoutFolder(String path) => AndroidLibraryIndex(
+    folders.where((folder) => folder.folderPath != path).toList(),
+  );
+
   AndroidLibraryIndex replacingFolder(LibrarySnapshot scanned) =>
       AndroidLibraryIndex([
         for (final folder in folders)
@@ -160,6 +177,45 @@ class AndroidLibraryIndex {
         mediaFiles: folder.mediaFiles,
       ),
   ]);
+
+  AndroidLibraryIndex relocatingBooks(Map<String, String> paths) =>
+      AndroidLibraryIndex([
+        for (final folder in folders)
+          LibrarySnapshot(
+            folderPath: folder.folderPath,
+            books: [
+              for (final book in folder.books)
+                if (paths[book.path] case final path?)
+                  EpubBook(
+                    path: path,
+                    title: book.title,
+                    author: book.author,
+                    fields: book.fields,
+                    format: book.format,
+                    wordCount: book.wordCount,
+                  )
+                else
+                  book,
+            ],
+            photos: folder.photos,
+            mediaFiles: folder.mediaFiles,
+          ),
+      ]);
+
+  AndroidLibraryIndex replacingMedia(List<LibraryMediaFile> files) {
+    final byPath = {for (final file in files) file.path: file};
+    return AndroidLibraryIndex([
+      for (final folder in folders)
+        LibrarySnapshot(
+          folderPath: folder.folderPath,
+          books: folder.books,
+          photos: folder.photos,
+          mediaFiles: [
+            for (final file in folder.mediaFiles) byPath[file.path] ?? file,
+          ],
+        ),
+    ]);
+  }
 
   LibrarySnapshot get library => LibrarySnapshot(
     folderPath: folders.lastOrNull?.folderPath,
@@ -249,50 +305,105 @@ class LibraryStore {
     );
   }
 
-  Future<AndroidLibraryIndex> loadAndroid() async {
+  Future<AndroidLibraryIndex> loadAndroid() => loadIndex();
+
+  Future<AndroidLibraryIndex> loadIndex() async {
     final data = await _readIndex();
-    return data == null
-        ? const AndroidLibraryIndex()
-        : AndroidLibraryIndex.fromJson(data);
+    if (data == null) return const AndroidLibraryIndex();
+    final index = AndroidLibraryIndex.fromJson(data);
+    if (Platform.isMacOS) {
+      final stale = await restoreMacOSAccess(index, data: data);
+      if (stale) await saveIndex(index);
+    }
+    return index;
   }
 
   Future<LibrarySnapshot?> load() async {
-    final data = await _readIndex();
-    if (data == null) return null;
-    if (data['version'] != 1) {
-      throw const FormatException(
-        'The saved library index has an unsupported format.',
-      );
-    }
-    final snapshot = LibrarySnapshot.fromJson(data);
-    final bookmark = data['macOSBookmark'];
-    if (Platform.isMacOS && bookmark is String) {
-      try {
-        final stale = await _channel.invokeMethod<bool>('restore', bookmark);
-        if (stale == true) await save(snapshot);
-      } on PlatformException {
-        throw const FileSystemException(
-          'Please select the library folder again to renew access.',
-        );
-      }
-    }
-    return snapshot;
+    final index = await loadIndex();
+    return index.folders.isEmpty ? null : index.library;
   }
 
-  Future<void> saveAndroid(AndroidLibraryIndex index) =>
-      _writeIndex(() async => index.toJson());
+  Future<void> saveAndroid(AndroidLibraryIndex index) => saveIndex(index);
 
-  Future<void> save(LibrarySnapshot snapshot) => _writeIndex(
-    () async => {
-      'version': 1,
-      if (Platform.isMacOS && snapshot.folderPath != null)
-        'macOSBookmark': await _channel.invokeMethod<String>(
-          'bookmark',
-          snapshot.folderPath,
-        ),
-      ...snapshot.toJson(),
-    },
-  );
+  Future<void> saveIndex(AndroidLibraryIndex index) => _writeIndex(() async {
+    final previous = await _readIndex();
+    return {
+      ...index.toJson(),
+      if (Platform.isMacOS)
+        'macOSBookmarks': await _macOSBookmarks(index, previous),
+    };
+  });
+
+  Future<void> save(LibrarySnapshot snapshot) =>
+      saveIndex(AndroidLibraryIndex([snapshot]));
+
+  Future<bool> restoreMacOSAccess(
+    AndroidLibraryIndex index, {
+    Map<String, dynamic>? data,
+  }) async {
+    if (!Platform.isMacOS) return false;
+    final bookmarks = _savedBookmarks(data ?? await _readIndex());
+    var stale = false;
+    for (final folder in index.folders) {
+      final path = folder.folderPath;
+      final bookmark = path == null ? null : bookmarks[path];
+      if (bookmark == null) continue;
+      try {
+        if (await _channel.invokeMethod<bool>('restore', bookmark) == true) {
+          stale = true;
+        }
+      } catch (_) {
+        // Keep the saved entries. The folder stays unavailable until reconnect.
+      }
+    }
+    return stale;
+  }
+
+  Future<void> releaseMacOSAccess(String path) async {
+    if (!Platform.isMacOS) return;
+    try {
+      await _channel.invokeMethod<void>('release', path);
+    } catch (_) {
+      // The originals stay in place even if the bookmark is already gone.
+    }
+  }
+
+  Map<String, String> _savedBookmarks(Map<String, dynamic>? data) {
+    if (data == null) return {};
+    final saved = data['macOSBookmarks'];
+    if (saved is Map) {
+      return {
+        for (final entry in saved.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key as String: entry.value as String,
+      };
+    }
+    final bookmark = data['macOSBookmark'];
+    final path = data['folderPath'];
+    if (bookmark is String && path is String) return {path: bookmark};
+    return {};
+  }
+
+  Future<Map<String, String>> _macOSBookmarks(
+    AndroidLibraryIndex index,
+    Map<String, dynamic>? previous,
+  ) async {
+    final bookmarks = _savedBookmarks(previous);
+    for (final folder in index.folders) {
+      final path = folder.folderPath;
+      if (path == null) continue;
+      try {
+        final bookmark = await _channel.invokeMethod<String>('bookmark', path);
+        if (bookmark != null) bookmarks[path] = bookmark;
+      } catch (_) {
+        // Keep a previous bookmark when the folder is temporarily unavailable.
+      }
+    }
+    bookmarks.removeWhere(
+      (path, _) => index.folders.every((folder) => folder.folderPath != path),
+    );
+    return bookmarks;
+  }
 
   Future<void> _writeIndex(Future<Map<String, dynamic>> Function() data) {
     final write = _writes.then((_) async {

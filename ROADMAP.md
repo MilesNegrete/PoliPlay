@@ -15,13 +15,34 @@ The Flutter app reads EPUBs, displays photos, indexes local music and plays vide
 - [x] **Release identity.** Android release builds use `io.github.milesnegrete.poliplay` and a dedicated upload key. Built and validated the signed 0.2.0+5 APK and AAB. Checked 64-bit library alignment and launched on a 16 KB emulator.
 - [x] **Upgrade regression tests.** Upgraded signed build 4 to 5 on the emulator and confirmed Markdown and the activity period after relaunch. Automated storage tests cover legacy library migration, concurrent reader saves, damaged or future reader state, highlights, shelves, playlists, hidden sections and progress.
 - [ ] **Play-delivered upgrade.** On a physical device, upgrade a populated library through the Play internal track. Confirm folder grants, reading and playback positions, notes, highlights, playlists and shelves. Exercise moved files, duplicate scans, revoked access and interrupted writes.
-- [ ] **First run and feedback.** Explain offline folder access, show recovery steps for missing media, finalize branding and give testers a feedback destination. Review crash handling and privacy before adding any remote reporting.
+- [x] **Android first launch and folder access.** Offer skippable setup, explain offline access, identify unavailable folders and support adding, rescanning, reconnecting and removing read-only grants.
+- [ ] **First-run field test.** Check Samsung My Files, external storage, permission loss and reauthorization on physical hardware. Confirm the steps make sense to a first-time user.
+- [x] **Tester feedback.** Offer email contact and explain how to review a diagnostic report from the About screen.
+- [ ] **Branding and crash handling.** Finalize branding. Review privacy before adding any remote crash reporting.
 
 **0.2.1 · Samsung validation** — Test cover and inner screens, half-open posture, split screen, floating windows, large text and Samsung Keyboard. Switch screens while editing notes, selecting media, reading and watching video. Run locked-screen playback for 30 minutes, interrupt with a call, disconnect Bluetooth and verify resume after relaunch. Record the build, steps, expected result and actual result with a reviewed diagnostic report.
 
 **0.3.0 · Closed beta** — Test additional devices, accessibility, large libraries and release-mode performance. Resolve reproducible crashes and data loss before expanding the test group. Confirm Play Console testing eligibility.
 
 **1.0 · Play Store** — Complete privacy and Data Safety disclosures, content rating, foreground service declarations, third-party licensing review, screenshots and store listing. Verify installation and upgrades through Play.
+
+## Play Store Compliance
+
+**0.2.2 · Privacy and About**
+
+- [x] Bundle the privacy policy for offline reading. Explain folder access, cached documents, notes, progress, diagnostics, exports, security, retention and deletion. Include a developer contact for privacy requests.
+- [x] Add **More options → About PoliPlay** with the installed version, build number, privacy policy, contact and registered open-source licenses.
+- [x] Publish the [privacy policy](https://milesnegrete.github.io/PoliPlay/privacy/) on GitHub Pages. Verified anonymous HTTPS access and matched the live text to the signed 0.2.2 bundle.
+- [ ] Confirm support practices and add the public URL to Play Console. When updating `docs/privacy.md`, also update `privacy/index.html` on the separate `gh-pages` branch and verify both copies match.
+
+**Before wider distribution**
+
+- [x] Review Android 0.2.2 (7) permissions, SDKs and data flows and prepare [Data safety answers](docs/data-safety.md).
+- [ ] Verify all active Play builds, review the Data safety preview and submit in Play Console.
+- [ ] Complete target audience, ads, content rating and app access declarations in Play Console.
+- [ ] Declare background media playback and record a short demonstration of starting playback, leaving the app and using system playback controls.
+- [ ] Audit native media, codec, document and Flutter dependencies for license obligations. Review US export requirements, including encryption in bundled libraries.
+- [ ] Prepare accurate listing copy, icon, screenshots using cleared media, and support details. Verify Play App Signing enrollment, internal-track installation, upgrades and pre-launch reports before closed testing.
 
 ## Foundation
 

@@ -19,12 +19,36 @@ internal class AndroidLibrary(private val activity: Activity) {
     private val images = Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
     private var pickerResult: MethodChannel.Result? = null
+    private var reconnectUri: String? = null
     private val pickerRequestCode = 55103
     private val readPermission = Intent.FLAG_GRANT_READ_URI_PERMISSION
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "pickFolder" -> pickFolder(call.argument<String>("initialUri"), result)
+            "pickFolder" -> pickFolder(call.argument<String>("initialUri"), call.argument<Boolean>("reconnect") == true, result)
+            "unavailableFolders" -> {
+                val folders = call.argument<List<String>>("folders").orEmpty()
+                background(result) {
+                    folders.filterNot { path ->
+                        runCatching {
+                            val tree = Uri.parse(path)
+                            checkPermission(tree)
+                            val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                            resolver.query(root, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)
+                                ?.use { it.moveToFirst() } == true
+                        }.getOrDefault(false)
+                    }
+                }
+            }
+            "releaseFolder" -> {
+                val tree = Uri.parse(requireNotNull(call.argument<String>("uri")))
+                background(result) {
+                    if (resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }) {
+                        resolver.releasePersistableUriPermission(tree, readPermission)
+                    }
+                    true
+                }
+            }
             "listFiles" -> background(result) {
                 listFiles(Uri.parse(requireNotNull(call.argument<String>("uri"))))
             }
@@ -100,7 +124,7 @@ internal class AndroidLibrary(private val activity: Activity) {
         }
     }
 
-    private fun pickFolder(initialUri: String?, result: MethodChannel.Result) {
+    private fun pickFolder(initialUri: String?, reconnect: Boolean, result: MethodChannel.Result) {
         if (pickerResult != null) {
             result.error("picker_open", "The folder picker is already open.", null)
             return
@@ -111,6 +135,7 @@ internal class AndroidLibrary(private val activity: Activity) {
                 putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(initialUri))
             }
         }
+        reconnectUri = if (reconnect) initialUri else null
         pickerResult = result
         try {
             activity.startActivityForResult(intent, pickerRequestCode)
@@ -128,6 +153,10 @@ internal class AndroidLibrary(private val activity: Activity) {
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
             result.success(null)
+            return true
+        }
+        if (reconnectUri != null && reconnectUri != uri.toString()) {
+            result.error("wrong_folder", "Select the original folder.", null)
             return true
         }
         try {
@@ -156,6 +185,10 @@ internal class AndroidLibrary(private val activity: Activity) {
             val cursor = resolver.query(children, columns, null, null, null)
                 ?: throw IOException("The selected folder is no longer available. Select it again.")
             cursor.use {
+                if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                    it.extras.getString(DocumentsContract.EXTRA_ERROR) != null) {
+                    throw IOException("Folder contents are unavailable. Try again later.")
+                }
                 while (it.moveToNext()) {
                     val id = it.getString(0) ?: continue
                     val mimeType = it.getString(2)

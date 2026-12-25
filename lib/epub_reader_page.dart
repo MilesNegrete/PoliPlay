@@ -1,3 +1,6 @@
+import 'eink.dart';
+import 'device.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -67,9 +70,21 @@ class _ReaderAppearance {
     ),
     theme: galley.Preference(
       galley.ReaderTheme(
-        background: isDark ? 0xFF151719 : 0xFFF2EEE5,
-        text: isDark ? 0xFFE4E2DE : 0xFF25231F,
-        link: isDark ? 0xFF91BDF5 : 0xFF285EA8,
+        background: display.enabled
+            ? 0xffffffff
+            : isDark
+            ? 0xFF151719
+            : 0xFFF2EEE5,
+        text: display.enabled
+            ? 0xff000000
+            : isDark
+            ? 0xFFE4E2DE
+            : 0xFF25231F,
+        link: display.enabled
+            ? 0xff333333
+            : isDark
+            ? 0xFF91BDF5
+            : 0xFF285EA8,
       ),
       policy: galley.PreferencePolicy.force,
     ),
@@ -196,7 +211,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
             id: n.id,
             start: galley.DocumentPosition.fromJson(n.anchor['start']),
             end: galley.DocumentPosition.fromJson(n.anchor['end']),
-            style: const galley.HighlightStyle.background(0x70FFC107),
+            style: galley.HighlightStyle.background(
+              display.monochrome ? 0x50000000 : 0x70FFC107,
+            ),
           ),
         );
       } catch (_) {
@@ -249,6 +266,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         _controller = cached.controller;
         _book = cached.book;
         _appearance = cached.appearance;
+        _controller.preferences = _appearance.preferences;
         _lastReadingProgress = _controller.value.progress;
         _eventSubscription = _controller.events.listen(_handleReaderEvent);
         _loadNotes();
@@ -500,7 +518,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: _appearance.isDark
+      backgroundColor: (!display.enabled && _appearance.isDark)
           ? const Color(0xFF202326)
           : Colors.white,
       builder: (context) => SafeArea(
@@ -511,8 +529,10 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                   child: Text(
                     'This book has no table of contents.',
                     style: TextStyle(
-                      color: _appearance.isDark
+                      color: (!display.enabled && _appearance.isDark)
                           ? _darkReaderForeground
+                          : display.enabled
+                          ? Colors.black
                           : _lightReaderForeground,
                     ),
                   ),
@@ -535,8 +555,10 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                       title: Text(
                         entry.point.label,
                         style: TextStyle(
-                          color: _appearance.isDark
+                          color: (!display.enabled && _appearance.isDark)
                               ? _darkReaderForeground
+                              : display.enabled
+                              ? Colors.black
                               : _lightReaderForeground,
                         ),
                       ),
@@ -567,15 +589,21 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       }
     },
     child: Scaffold(
-      backgroundColor: _appearance.isDark
+      backgroundColor: (!display.enabled && _appearance.isDark)
           ? _darkReaderBackground
+          : display.enabled
+          ? Colors.white
           : _lightReaderBackground,
       appBar: AppBar(
-        backgroundColor: _appearance.isDark
+        backgroundColor: (!display.enabled && _appearance.isDark)
             ? _darkReaderBackground
+            : display.enabled
+            ? Colors.white
             : _lightReaderBackground,
-        foregroundColor: _appearance.isDark
+        foregroundColor: (!display.enabled && _appearance.isDark)
             ? _darkReaderForeground
+            : display.enabled
+            ? Colors.black
             : _lightReaderForeground,
         titleSpacing: 8,
         title: Column(
@@ -654,12 +682,28 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      galley.GalleyReader(
-                        edgeTaps: const galley.EdgeTapZones(
-                          fraction: edgeFraction,
+                      LayoutBuilder(
+                        builder: (_, constraints) => galley.GalleyReader(
+                          onTap: display.device.has(DeviceOption.leftHanded)
+                              ? (point) {
+                                  final edge = edgeDirection(
+                                    point.dx,
+                                    constraints.maxWidth,
+                                  );
+                                  if (edge < 0) _controller.next();
+                                  if (edge > 0) _controller.previous();
+                                }
+                              : null,
+                          edgeTaps: display.device.has(DeviceOption.leftHanded)
+                              ? null
+                              : const galley.EdgeTapZones(
+                                  fraction: edgeFraction,
+                                ),
+                          controller: _controller,
+                          turnDuration: display.reduced
+                              ? Duration.zero
+                              : const Duration(milliseconds: 140),
                         ),
-                        controller: _controller,
-                        turnDuration: const Duration(milliseconds: 140),
                       ),
                       ReaderMouseSelection(
                         positionAt: _controller.positionAt,
@@ -667,12 +711,12 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                       ),
                       if (_isOpening || state.status is galley.ReaderOpening)
                         ColoredBox(
-                          color: _appearance.isDark
+                          color: (!display.enabled && _appearance.isDark)
                               ? _darkReaderBackground
+                              : display.enabled
+                              ? Colors.white
                               : _lightReaderBackground,
-                          child: const Center(
-                            child: CircularProgressIndicator(),
-                          ),
+                          child: const Center(child: DisplayLoading()),
                         ),
                     ],
                   );
@@ -690,7 +734,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                     children: [
                       ReaderProgress(
                         progress: state.progress,
-                        dark: _appearance.isDark,
+                        dark: (!display.enabled && _appearance.isDark),
                         onSeek:
                             !_isOpening &&
                                 state.status is galley.ReaderReady &&
@@ -703,12 +747,14 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                         height: 58,
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         decoration: BoxDecoration(
-                          color: _appearance.isDark
+                          color: (!display.enabled && _appearance.isDark)
                               ? _darkReaderBackground
+                              : display.enabled
+                              ? Colors.white
                               : _lightReaderBackground,
                           border: Border(
                             top: BorderSide(
-                              color: _appearance.isDark
+                              color: (!display.enabled && _appearance.isDark)
                                   ? const Color(0xFF34383A)
                                   : const Color(0xFFE2DED5),
                             ),
@@ -729,7 +775,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                                   ? 'Opening…'
                                   : '${state.page} / ${state.pageIsEstimate ? '~' : ''}${state.estimatedTotalPages}  ·  ${(state.progress * 100).round()}%',
                               style: TextStyle(
-                                color: _appearance.isDark
+                                color: (!display.enabled && _appearance.isDark)
                                     ? const Color(0xFFB7B8B5)
                                     : const Color(0xFF77736B),
                                 fontSize: 12,
@@ -770,12 +816,16 @@ class _ReaderSettingsSheet extends StatelessWidget {
     var current = appearance;
     return StatefulBuilder(
       builder: (context, setSheetState) {
-        final foreground = current.isDark
+        final foreground = !display.enabled && current.isDark
             ? _darkReaderForeground
+            : display.enabled
+            ? Colors.black
             : _lightReaderForeground;
         return Container(
           decoration: BoxDecoration(
-            color: current.isDark ? const Color(0xFF202326) : Colors.white,
+            color: !display.enabled && current.isDark
+                ? const Color(0xFF202326)
+                : Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SafeArea(
@@ -825,27 +875,30 @@ class _ReaderSettingsSheet extends StatelessWidget {
                     onChangeEnd: (_) => onChanged(current),
                   ),
                   const SizedBox(height: 8),
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(
-                        value: false,
-                        icon: Icon(Icons.wb_sunny_outlined),
-                        label: Text('Light'),
-                      ),
-                      ButtonSegment(
-                        value: true,
-                        icon: Icon(Icons.dark_mode_outlined),
-                        label: Text('Dark'),
-                      ),
-                    ],
-                    selected: {current.isDark},
-                    onSelectionChanged: (selection) {
-                      final updated = current.copyWith(isDark: selection.first);
-                      current = updated;
-                      setSheetState(() {});
-                      onChanged(updated);
-                    },
-                  ),
+                  if (!display.enabled)
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(
+                          value: false,
+                          icon: Icon(Icons.wb_sunny_outlined),
+                          label: Text('Light'),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          icon: Icon(Icons.dark_mode_outlined),
+                          label: Text('Dark'),
+                        ),
+                      ],
+                      selected: {current.isDark},
+                      onSelectionChanged: (selection) {
+                        final updated = current.copyWith(
+                          isDark: selection.first,
+                        );
+                        current = updated;
+                        setSheetState(() {});
+                        onChanged(updated);
+                      },
+                    ),
                   const SizedBox(height: 14),
                   SegmentedButton<bool>(
                     segments: const [

@@ -1,8 +1,11 @@
+import 'eink.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 /// Paint the original source, including delimiters. Every UTF-16 offset still
 /// refers to the same character for selection, IME input and passage links.
 class MarkdownController extends TextEditingController {
+  bool? _ink;
   String? _source;
   double? _size;
   List<TextSpan> _runs = const [];
@@ -14,7 +17,8 @@ class MarkdownController extends TextEditingController {
     required bool withComposing,
   }) {
     final size = style?.fontSize ?? 15;
-    if (_source != text || _size != size) {
+    if (_source != text || _size != size || _ink != display.enabled) {
+      _ink = display.enabled;
       _runs = _format(text, size);
       _source = text;
       _size = size;
@@ -80,6 +84,14 @@ class MarkdownController extends TextEditingController {
   static List<TextSpan> _format(String source, double size) {
     final runs = <TextSpan>[];
     void add(String text, TextStyle style) {
+      if (display.enabled) {
+        style = style.copyWith(
+          color: Colors.black,
+          backgroundColor: style.backgroundColor == null
+              ? null
+              : const Color(0xffeeeeee),
+        );
+      }
       if (text.isNotEmpty) runs.add(TextSpan(text: text, style: style));
     }
 

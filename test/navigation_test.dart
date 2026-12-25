@@ -1,5 +1,10 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:poliplay/about_poliplay.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/epub_scanner.dart';
@@ -20,8 +25,7 @@ class _Library extends LibraryStore {
   @override
   Future<File> organizationFile() async => _MissingFile();
 
-  @override
-  Future<LibrarySnapshot> load() async => const LibrarySnapshot(
+  static const snapshot = LibrarySnapshot(
     folderPath: 'media',
     books: [EpubBook(path: 'novel.epub', title: 'A novel')],
     photos: [LibraryPhoto(path: 'lake.jpg', name: 'Lake')],
@@ -35,6 +39,13 @@ class _Library extends LibraryStore {
       LibraryMediaFile(path: 'clip.mp4', name: 'Clip', kind: MediaKind.video),
     ],
   );
+
+  @override
+  Future<LibrarySnapshot> load() async => snapshot;
+
+  @override
+  Future<AndroidLibraryIndex> loadIndex() async =>
+      const AndroidLibraryIndex([snapshot]);
 }
 
 class _Notes extends NotesStore {
@@ -54,6 +65,50 @@ class _Reader extends ReaderStateStore {
 }
 
 void main() {
+  testWidgets(
+    'About opens the bundled privacy policy and reports the installed version',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      PackageInfo.setMockInitialValues(
+        appName: 'PoliPlay',
+        packageName: 'test.app',
+        version: '1.2.3',
+        buildNumber: '99',
+        buildSignature: '',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomePage(
+            notesStore: _Notes(),
+            libraryStore: _Library(),
+            readerStateStore: _Reader(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('About PoliPlay'));
+      await tester.pumpAndSettle();
+      expect(find.text('Version 1.2.3 (build 99)'), findsOneWidget);
+      expect(find.text('milesnegrete@gmail.com'), findsOneWidget);
+      expect(find.text('Open-source licenses'), findsOneWidget);
+      await tester.tap(find.text('Privacy policy'));
+      await tester.pumpAndSettle();
+      final source = await rootBundle.loadString(privacyAsset);
+      expect(tester.widget<Markdown>(find.byType(Markdown)).data, source);
+      expect(source, contains('mailto:milesnegrete@gmail.com'));
+      expect(source, contains('Storage, security and deletion'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open-source licenses'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LicensePage), findsOneWidget);
+    },
+  );
+
   testWidgets('media selection survives folding and sidebar changes', (
     tester,
   ) async {
@@ -75,7 +130,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.text('Music'));
+    await tap(
+      find.descendant(of: find.byType(ListView), matching: find.text('Music')),
+    );
     await tap(find.byTooltip('More options'));
     await tap(find.text('Select'));
     await tap(find.text('Select all'));
@@ -135,7 +192,13 @@ void main() {
     );
     await tap(find.text('Done'));
     expect(find.text('Your home'), findsOneWidget);
-    expect(find.text('Video'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Video'),
+      ),
+      findsNothing,
+    );
   });
   for (final width in [1280.0, 600.0]) {
     testWidgets('Media navigation at width $width', (tester) async {

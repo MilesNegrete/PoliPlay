@@ -1,4 +1,6 @@
+import 'eink.dart';
 import 'markdown_controller.dart';
+
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -206,12 +208,28 @@ class _LiveMarkdownState extends State<LiveMarkdown> {
                 onTapLink: (_, href, _) => widget.onLink(href),
                 imageBuilder: (_, title, alt) => Text(alt ?? title ?? 'Image'),
                 styleSheet: MarkdownStyleSheet(
-                  blockquoteDecoration: const BoxDecoration(
-                    color: Color(0xffedf4e6),
-                    border: Border(
-                      left: BorderSide(color: Color(0xff617e3e), width: 3),
-                    ),
-                  ),
+                  a: display.enabled
+                      ? const TextStyle(
+                          color: Colors.black,
+                          decoration: TextDecoration.underline,
+                        )
+                      : null,
+                  codeblockDecoration: display.enabled
+                      ? BoxDecoration(border: Border.all())
+                      : null,
+                  blockquoteDecoration: display.enabled
+                      ? const BoxDecoration(
+                          border: Border(left: BorderSide(width: 3)),
+                        )
+                      : const BoxDecoration(
+                          color: Color(0xffedf4e6),
+                          border: Border(
+                            left: BorderSide(
+                              color: Color(0xff617e3e),
+                              width: 3,
+                            ),
+                          ),
+                        ),
                   blockquotePadding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 10,

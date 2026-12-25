@@ -8,6 +8,21 @@ import 'media_scanner.dart';
 
 class Organization {
   final data = <String, Map<String, String>>{};
+  final quotePaths = <String, String>{};
+
+  void moveBooks(Map<String, String> paths) {
+    quotePaths.updateAll((key, path) => paths[path] ?? path);
+    for (final entry in paths.entries) {
+      quotePaths[entry.key] = entry.value;
+      final fields = data.remove('books:${entry.key}');
+      final key = 'books:${entry.value}';
+      data.remove(key);
+      if (fields != null) data[key] = fields;
+    }
+    quotePaths.removeWhere((key, path) => key == path);
+    save();
+  }
+
   final filters = <String, String>{};
   static const sorts = [
     'Title',
@@ -17,6 +32,7 @@ class Organization {
     'Format',
     'Word count',
   ];
+  bool setupDismissed = false;
   final hiddenSections = <String>{};
   final artworkViews = <String>{};
   void toggleArtwork(String kind) {
@@ -54,6 +70,8 @@ class Organization {
     final file = await storage();
     if (!await file.exists()) return;
     final json = jsonDecode(await file.readAsString()) as Map;
+    quotePaths.addAll(Map<String, String>.from(json['quotePaths'] ?? {}));
+    setupDismissed = json['setupDismissed'] == true;
     hiddenSections.addAll(
       List<String>.from(json['hiddenSections'] ?? const []),
     );
@@ -74,7 +92,9 @@ class Organization {
     changed();
     final contents = jsonEncode({
       'items': data,
+      'quotePaths': quotePaths,
       'sort': sort,
+      'setupDismissed': setupDismissed,
       'hiddenSections': hiddenSections.toList(),
       'artworkViews': artworkViews.toList(),
     });
@@ -99,7 +119,9 @@ class Organization {
     await temp.writeAsString(
       jsonEncode({
         'items': next,
+        'quotePaths': quotePaths,
         'sort': sort,
+        'setupDismissed': setupDismissed,
         'hiddenSections': hiddenSections.toList(),
         'artworkViews': artworkViews.toList(),
       }),

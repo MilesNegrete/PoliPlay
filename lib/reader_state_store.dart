@@ -72,6 +72,22 @@ class ReaderStateStore {
     statsPeriod: 'week',
   );
 
+  Future<void> moveBooks(Map<String, String> paths) => _update((data) {
+    final item = data['lastSelected'];
+    if (item is Map &&
+        item['kind'] == 'book' &&
+        paths.containsKey(item['path'])) {
+      item['path'] = paths[item['path']];
+    }
+    final positions = data['positions'];
+    if (positions is Map) {
+      for (final entry in paths.entries) {
+        final old = positions.remove('pdf:${entry.key}');
+        if (old != null) positions['pdf:${entry.value}'] = old;
+      }
+    }
+  });
+
   Future<void> saveSettings(Map<String, Object?> settings) =>
       _update((data) => data['settings'] = settings);
 
@@ -101,6 +117,15 @@ class ReaderStateStore {
       data['wordsByDay'] = wordsByDay;
     });
   }
+
+  Future<void> clearFolderSelection(String tree) => _update((data) {
+    final item = data['lastSelected'];
+    if (item is Map &&
+        item['path'] is String &&
+        (item['path'] as String).startsWith('$tree/document/')) {
+      data.remove('lastSelected');
+    }
+  });
 
   Future<void> saveLastSelected(Map<String, Object?> item) =>
       _update((data) => data['lastSelected'] = item);

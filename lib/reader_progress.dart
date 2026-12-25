@@ -1,3 +1,5 @@
+import 'eink.dart';
+
 import 'package:galley/galley.dart';
 // Galley 0.2.3 exposes page starts only through its reader engine.
 // ignore: implementation_imports
@@ -65,15 +67,15 @@ class _ReaderProgressState extends State<ReaderProgress> {
       label: 'Reading progress',
       child: SliderTheme(
         data: SliderTheme.of(context).copyWith(
-          trackHeight: 3,
+          trackHeight: display.enabled ? 6 : 3,
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
           overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
           showValueIndicator: ShowValueIndicator.onDrag,
         ),
         child: Slider(
           activeColor: widget.dark
-              ? const Color(0xFFB9EF6A)
-              : const Color(0xFF617E3E),
+              ? (display.enabled ? Colors.white : const Color(0xFFB9EF6A))
+              : (display.enabled ? Colors.black : const Color(0xFF617E3E)),
           inactiveColor: widget.dark
               ? const Color(0xFF33383B)
               : const Color(0xFFE2DED5),

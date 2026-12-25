@@ -124,7 +124,6 @@ void main() {
           home: Scaffold(body: MarkdownPane.standalone(notes: book)),
         ),
       );
-      await tester.tap(find.byTooltip('Preview Markdown'));
       await tester.pumpAndSettle();
       Future<void> tapText(String label) async {
         await tester.tap(find.text(label, findRichText: true).last);
@@ -178,6 +177,8 @@ void main() {
           ),
         ),
       );
+      await tester.tap(find.byTooltip('Edit Markdown'));
+      await tester.pumpAndSettle();
       await key.currentState!.insertQuote(link);
       await tester.pump();
       final editor = tester
@@ -223,7 +224,6 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byTooltip('Preview Markdown'));
       await tester.pumpAndSettle();
       expect(find.text('Reading', findRichText: true), findsWidgets);
       expect(find.text('Important', findRichText: true), findsWidgets);
@@ -267,12 +267,19 @@ void main() {
       );
       await tester.tap(find.text('Linked quotes'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Chapter 1'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Chapter 1'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(
         find.text(damaged ? missingPassage : missingEdition),
         findsOneWidget,
       );
+      await tester.tap(find.byTooltip('Edit Markdown'));
+      await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         link.markdown,
@@ -300,6 +307,8 @@ void main() {
           ),
         ),
       );
+      await tester.tap(find.byTooltip('Edit Markdown'));
+      await tester.pumpAndSettle();
       final editor = tester
           .widget<TextField>(find.byType(TextField))
           .controller!;
@@ -372,11 +381,15 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Ideas');
     await tester.tap(find.text('Create'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit Markdown'));
+    await tester.pumpAndSettle();
     expect(find.text('# Ideas'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '# Ideas\nTry this');
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit Markdown'));
     await tester.pumpAndSettle();
     expect(find.text('# Ideas\nTry this'), findsOneWidget);
   });
@@ -406,6 +419,8 @@ void main() {
       ),
     );
     await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit Markdown'));
     await tester.pumpAndSettle();
     expect(find.text('# Title'), findsOneWidget);
     book.conflict = true;

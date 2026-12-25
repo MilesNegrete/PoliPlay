@@ -17,6 +17,21 @@ void main() {
     mediaFiles: [],
   );
 
+  test('removing one grant preserves media reachable through another', () {
+    const duplicate = EpubBook(
+      path: '$nested/document/$document',
+      title: 'Story',
+    );
+    final index = AndroidLibraryIndex([
+      folder(root, [story]),
+      folder(nested, [duplicate]),
+    ]);
+    final remaining = index.withoutFolder(nested);
+    expect(remaining.library.books.single.path, story.path);
+    expect(remaining.withoutFolder(root).folders, isEmpty);
+    expect(index.folders, hasLength(2));
+  });
+
   test('recognizes EPUBs by filename or by provider MIME type', () {
     expect(
       EpubScanner.isEpub('Rain.EPUB ', 'application/octet-stream'),

@@ -1,3 +1,5 @@
+import 'eink.dart';
+import 'device.dart';
 import 'markdown_controller.dart';
 
 import 'dart:async';
@@ -55,7 +57,10 @@ class MarkdownPaneState extends State<MarkdownPane> {
   @override
   void initState() {
     super.initState();
-    if (widget.reader == null) sync();
+    if (widget.reader == null) {
+      _preview = true;
+      sync();
+    }
     _life = AppLifecycleListener(onInactive: flush, onPause: flush);
   }
 
@@ -361,6 +366,7 @@ class MarkdownPaneState extends State<MarkdownPane> {
   );
 
   Widget _editor(bool split) => Material(
+    color: (display.enabled ? Colors.white : const Color(0xFFF7F7F3)),
     child: SafeArea(
       top: false,
       child: Column(
@@ -501,78 +507,98 @@ class MarkdownPaneState extends State<MarkdownPane> {
     child: widget.reader == null
         ? _editor(false)
         : LayoutBuilder(
-            builder: (context, limits) {
-              final width = limits.maxWidth;
-              // The reader fills the window horizontally. Keep both panes
-              // clear of a physical hinge, including a zero-width crease.
-              final hinge = MediaQuery.displayFeaturesOf(context)
-                  .where(
-                    (feature) =>
-                        (feature.type == DisplayFeatureType.hinge ||
-                            feature.type == DisplayFeatureType.fold) &&
-                        feature.bounds.height > feature.bounds.width &&
-                        feature.bounds.left >= 330 &&
-                        width - feature.bounds.right >= 310,
-                  )
-                  .firstOrNull
-                  ?.bounds;
-              final split = _visible && (width >= 720 || hinge != null);
-              _split = split;
-              final available = width - 20;
-              final left = !split
-                  ? width
-                  : hinge != null
-                  ? hinge.left - 10
-                  : (available * _share).clamp(320.0, available - 300);
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: left,
-                    child: Offstage(
-                      offstage: _visible && !split,
-                      child: RepaintBoundary(child: widget.reader),
-                    ),
-                  ),
-                  if (split && hinge == null)
+            builder: (context, limits) => ValueListenableBuilder<bool>(
+              valueListenable: hingePose,
+              builder: (context, partial, _) {
+                final width = limits.maxWidth;
+                final height = limits.maxHeight;
+                final crease = dividingHinge(context);
+                final horizontal =
+                    crease != null && crease.width > crease.height;
+                final stacked =
+                    height >= 500 &&
+                    (horizontal || (partial && height > width));
+                final seam = horizontal ? crease.top : height / 2;
+                final lower = horizontal ? crease.bottom : seam;
+                // The reader fills the window horizontally. Keep both panes
+                // clear of a physical hinge, including a zero-width crease.
+                final hinge = MediaQuery.displayFeaturesOf(context)
+                    .where(
+                      (feature) =>
+                          (feature.type == DisplayFeatureType.hinge ||
+                              feature.type == DisplayFeatureType.fold) &&
+                          feature.bounds.height > feature.bounds.width &&
+                          feature.bounds.left >= 330 &&
+                          width - feature.bounds.right >= 310,
+                    )
+                    .firstOrNull
+                    ?.bounds;
+                final split =
+                    _visible &&
+                    (stacked ||
+                        width >= 720 ||
+                        hinge != null ||
+                        display.device.has(DeviceOption.folding) &&
+                            width >= 660);
+                _split = split;
+                final available = width - 20;
+                final left = !split || stacked
+                    ? hinge?.left ?? width
+                    : hinge != null
+                    ? hinge.left - 10
+                    : (available * _share).clamp(320.0, available - 300);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
                     Positioned(
-                      left: left,
-                      width: 20,
+                      left: 0,
                       top: 0,
-                      bottom: 0,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.resizeColumn,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onHorizontalDragUpdate: (d) => setState(
-                            () => _share =
-                                ((_share * available + d.delta.dx).clamp(
-                                  320.0,
-                                  available - 300,
-                                )) /
-                                available,
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.drag_indicator, size: 18),
+                      bottom: stacked ? height - seam : 0,
+                      width: left,
+                      child: Offstage(
+                        offstage: _visible && !split,
+                        child: RepaintBoundary(child: widget.reader),
+                      ),
+                    ),
+                    if (split && !stacked && hinge == null)
+                      Positioned(
+                        left: left,
+                        width: 20,
+                        top: 0,
+                        bottom: 0,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.resizeColumn,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onHorizontalDragUpdate: (d) => setState(
+                              () => _share =
+                                  ((_share * available + d.delta.dx).clamp(
+                                    320.0,
+                                    available - 300,
+                                  )) /
+                                  available,
+                            ),
+                            child: const Center(
+                              child: Icon(Icons.drag_indicator, size: 18),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  if (_visible)
-                    Positioned(
-                      key: const ValueKey('markdown'),
-                      left: split ? (hinge?.right ?? (left + 10)) + 10 : 0,
-                      right: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: _editor(split),
-                    ),
-                ],
-              );
-            },
+                    if (_visible)
+                      Positioned(
+                        key: const ValueKey('markdown'),
+                        left: split && !stacked
+                            ? (hinge?.right ?? (left + 10)) + 10
+                            : 0,
+                        right: 0,
+                        top: stacked ? lower : 0,
+                        bottom: 0,
+                        child: _editor(split),
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
   );
 }

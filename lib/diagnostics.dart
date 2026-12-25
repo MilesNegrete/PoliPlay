@@ -1,3 +1,5 @@
+import 'eink.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -193,7 +195,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
           future: details,
           builder: (_, snapshot) {
             if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: DisplayLoading());
             }
             return ListenableBuilder(
               listenable: diagnosticLog,

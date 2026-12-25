@@ -8,12 +8,29 @@ class AndroidLibrary {
   static bool isContentUri(String? value) =>
       Platform.isAndroid && (value?.startsWith('content://') ?? false);
 
-  static Future<String?> pickFolder(String? previousFolder) =>
-      _channel.invokeMethod<String>('pickFolder', {
-        if (isContentUri(previousFolder)) 'initialUri': previousFolder,
-      });
+  static Future<String?> pickFolder(
+    String? previousFolder, {
+    bool reconnect = false,
+  }) => _channel.invokeMethod<String>('pickFolder', {
+    if (reconnect) 'reconnect': true,
+    if (isContentUri(previousFolder)) 'initialUri': previousFolder,
+  });
 
-  static Future<List<({String uri, String name, String mimeType, String? folder})>> listFiles(String uri) async {
+  static Future<Set<String>> unavailableFolders(List<String> folders) async =>
+      (await _channel.invokeListMethod<String>('unavailableFolders', {
+                'folders': folders,
+              }) ??
+              folders)
+          .toSet();
+
+  static Future<void> releaseFolder(String path) async {
+    await _channel.invokeMethod<bool>('releaseFolder', {'uri': path});
+  }
+
+  static Future<
+    List<({String uri, String name, String mimeType, String? folder})>
+  >
+  listFiles(String uri) async {
     final result = await _channel.invokeListMethod<Map<Object?, Object?>>(
       'listFiles',
       {'uri': uri},
@@ -34,19 +51,31 @@ class AndroidLibrary {
     final uri = Uri.tryParse(source);
     if (uri?.scheme != 'content') return source;
     final segments = uri!.pathSegments;
-    if (segments.length != 4 || segments[0] != 'tree' || segments[2] != 'document') return source;
-    return Uri(scheme: 'content', userInfo: uri.userInfo, host: uri.host,
+    if (segments.length != 4 ||
+        segments[0] != 'tree' ||
+        segments[2] != 'document') {
+      return source;
+    }
+    return Uri(
+      scheme: 'content',
+      userInfo: uri.userInfo,
+      host: uri.host,
       pathSegments: ['document', segments[3]],
     ).toString();
   }
 
-  static Future<String> localFile(String source, {bool temporary = false}) async {
+  static Future<String> localFile(
+    String source, {
+    bool temporary = false,
+  }) async {
     if (!isContentUri(source)) return source;
     final path = await _channel.invokeMethod<String>('localFile', {
       'uri': source,
       'temporary': temporary,
     });
-    if (path == null) throw const FileSystemException('The file is unavailable.');
+    if (path == null) {
+      throw const FileSystemException('The file is unavailable.');
+    }
     return path;
   }
 }

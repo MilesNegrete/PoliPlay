@@ -12,6 +12,14 @@ final playbackChannel = MethodChannel(
 
 enum MediaKind { video, music, audiobook }
 
+/// macOS writes AppleDouble sidecars named `._filename` and `__MACOSX` folders.
+/// Those files keep the original extension, so scanners must skip them.
+bool isIgnoredLibrarySidecar(String pathOrName) {
+  final parts = pathOrName.replaceAll('\\', '/').split('/');
+  if (parts.contains('__MACOSX')) return true;
+  return parts.isNotEmpty && parts.last.startsWith('._');
+}
+
 class LibraryMediaFile {
   const LibraryMediaFile({
     required this.path,
@@ -50,7 +58,9 @@ class LibraryMediaFile {
     if (!Platform.isWindows || kind != MediaKind.music || indexed) return this;
     const channel = MethodChannel('poliplay/windows_music');
     try {
-      final tags = await channel.invokeMapMethod<String, Object?>('tags', {'path': path});
+      final tags = await channel.invokeMapMethod<String, Object?>('tags', {
+        'path': path,
+      });
       String? tag(String key) {
         final value = (tags?[key] as String?)?.trim();
         return value == null || value.isEmpty ? null : value;
@@ -109,29 +119,56 @@ class MediaScanner {
     '.3ga',
   };
 
-  static MediaKind? kindFor(String name) {
-    final dot = name.lastIndexOf('.');
-    if (dot < 0) return null;
-    final extension = name.substring(dot).toLowerCase();
-    if (extension == '.m4b') return MediaKind.audiobook;
-    if (_videoExtensions.contains(extension)) return MediaKind.video;
-    if (_audioExtensions.contains(extension)) return MediaKind.music;
+  static MediaKind? kindFor(String name, [String? mimeType]) {
+    final trimmed = name.trim();
+    final dot = trimmed.lastIndexOf('.');
+    if (dot >= 0) {
+      final extension = trimmed.substring(dot).toLowerCase();
+      if (extension == '.m4b') return MediaKind.audiobook;
+      if (_videoExtensions.contains(extension)) return MediaKind.video;
+      if (_audioExtensions.contains(extension)) return MediaKind.music;
+    }
+    final mime = mimeType?.split(';').first.trim().toLowerCase();
+    if (mime == null || mime.isEmpty) return null;
+    if (mime == 'video/mp4' ||
+        mime == 'application/mp4' ||
+        mime == 'video/x-matroska' ||
+        mime == 'video/mkv' ||
+        mime.startsWith('video/')) {
+      return MediaKind.video;
+    }
+    if (mime == 'audio/mp4' || mime.startsWith('audio/')) {
+      return MediaKind.music;
+    }
     return null;
   }
 
   Future<List<LibraryMediaFile>> scan(String folderPath) async {
     final folder = Directory(folderPath);
     if (!await folder.exists()) {
-      throw FileSystemException('The selected folder is not available.', folderPath);
+      throw FileSystemException(
+        'The selected folder is not available.',
+        folderPath,
+      );
     }
 
     final media = <LibraryMediaFile>[];
-    await for (final entity in folder.list(recursive: true, followLinks: false)) {
+    await for (final entity in folder.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entity is! File) continue;
+      if (isIgnoredLibrarySidecar(entity.path)) continue;
       final name = entity.path.split(Platform.pathSeparator).last;
       final kind = kindFor(name);
       if (kind != null) {
-        media.add(await LibraryMediaFile(path: entity.path, name: name, kind: kind).readTags());
+        media.add(
+          await LibraryMediaFile(
+            path: entity.path,
+            name: name,
+            kind: kind,
+          ).readTags(),
+        );
       }
     }
     media.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));

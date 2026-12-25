@@ -2,9 +2,21 @@
 
 PoliPlay is a unified library for books, audiobooks, photos, videos, and music.
 
+## Device setup
+
+Fresh Android installations offer five optional steps. Choose the display type and device features, adjust reading controls, select library sections and a starting section, then add folders or finish later. **More options → Device & Appearance** lets you change these choices or run setup again on Android. iOS uses the available window and supported hinge information automatically.
+
+In the library, **Ctrl+1** through **Ctrl+8** open visible sections in order, **Ctrl+,** opens settings and **Ctrl+Space** toggles playback. On wide screens, select the info button in the Books list to preview details. Expand the music player to use it beside the library when space permits.
+
+On Android, dropping supported media from another app copies it into PoliPlay's private Imports folder. Removing the folder from the library leaves those copies in place. Uninstalling PoliPlay removes private copies. Regular folder scans continue to read the original files in place.
+
+## Privacy and support
+
+Open **More options → About PoliPlay** to see your version and build number, read the [privacy policy](docs/privacy.md) offline, contact the developer or view registered open-source licenses. If you report a problem, include the steps to reproduce it. You can review a report in **More options → Diagnostics** and decide whether to share it. Avoid including private media, notes or a catalog export in a support request.
+
 ## Front end
 
-The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **More options → Scan folder for all media** to index a folder. Open **Books**, **Audiobooks**, **Pictures**, **Music**, or **Video** to browse each collection. Supported files include EPUB, classic MOBI and PDF books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
+The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **More options → Scan folder for all media** to add a folder. PoliPlay keeps every saved folder, including separate folders on the same volume and folders on other volumes. Open **Books**, **Audiobooks**, **Pictures**, **Music**, or **Video** to browse each collection. Supported files include EPUB, classic MOBI and PDF books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
 
 ## Shelves and book series
 
@@ -15,6 +27,12 @@ In Books, Music, and Video, tap the grid icon next to the shelf filter to browse
 In Books, use the pencil for a single book. Long-press a book or choose **More options → Select** for a batch. Tap more books or use **Select all** for the current shelf. Tap the list with a plus sign, choose **Add to Series** or **Add to Shelf**, and enter or pick a name. Each item has one shelf. New series members follow existing books in selection order. Use the arrows to reorder them. Sort by title, author, series, file location, format, or word count (longest first).
 
 In Notes, Video, Music, and Pictures, long-press or right-click an item and choose **Edit Metadata**. Clear the shelf field to remove an item. Changes survive rescans at the same path. Book covers, embedded song artwork, and video previews are loaded locally when available.
+
+## Organizing book files on desktop
+
+In Books, choose **Organize book files** for the whole library, including other shelves. For a subset, select books and choose **Organize files** from the list-plus menu. Enter a destination such as `Books/Comics` relative to the scanned folder, or choose Series, Author, Author / Series, or Format. Preview the destinations and skipped items, then choose **Move**. On macOS, select the same library folder to authorize changes. The saved bookmark remains read-only.
+
+These are one-time moves of original files. PoliPlay keeps filenames, skips missing tags and occupied destinations, and leaves empty folders in place. If you moved files in Finder, scan the library folder again before organizing. A rescan discovers the new paths but cannot reliably match old progress to those files.
 
 ## Editing library metadata in SQLite
 
@@ -43,9 +61,15 @@ Use Flutter 3.50.3 (which includes Dart 3.14.3) to match the project's lockfile.
 - On macOS, install full Xcode, open it to complete setup, and check `flutter doctor -v`. Run `flutter run -d macos`. Use `flutter build macos --release` for a release build.
 - For Android, install the Android SDK and accept its licenses with `flutter doctor --android-licenses`. Run `flutter build apk --debug` to build `build/app/outputs/flutter-apk/app-debug.apk`, or use `flutter run` with an Android device or emulator.
 
-The macOS app uses Swift Package Manager and runs in the App Sandbox. Select a folder with **Scan folder for all media** to grant read-only access. PoliPlay saves a security-scoped bookmark with the index. If the folder moves or access is revoked, select it again to rescan.
+The macOS app uses Swift Package Manager and runs in the App Sandbox. Select a folder with **Scan folder for all media** to grant read-only access. PoliPlay saves a security-scoped bookmark for each folder. macOS does not allow scanning an entire volume, so add each media folder separately, such as Books, Music, and Video. If a volume is disconnected, the saved entries stay in the library. Reconnect the volume, or choose **More options → Library folders → Reconnect**.
 
-On Android, choose a media folder in the system picker and tap **Use this folder**. Each new folder adds to the library. Rescanning refreshes the selected folder, and both the library and folder access persist across restarts. If Android revoked access or you scanned a folder in 0.1.0, select the folder again.
+## First launch on Android
+
+Choose **Choose a folder**, open a media folder in the Android picker and tap **Use this folder → Allow**. If Android disables the button, open a subfolder. PoliPlay requests persistent read access to the selected folder and its subfolders. Local media stays in place and works offline. Choose **Skip for now** to use Notes without granting access. Cancelling the picker leaves setup available.
+
+Use **More options → Library folders** to add another location, rescan for new media or remove a folder. This works on Android and desktop. Removal releases that folder’s saved read permission and removes its entries from the library. Original files and notes stay in place. Overlapping folders can still provide access to the same files.
+
+If Home reports missing access, reconnect removable storage or choose **Review folders → Reconnect** and select the original folder again. For moved or renamed folders, add the new location before removing the old one. Folder changes can affect path-based progress and playlist links.
 
 ## Audiobooks on Android, macOS, and Windows
 
@@ -88,7 +112,7 @@ Links are local and keep reading and listening positions independent. Moving fil
 
 In EPUB, MOBI and PDF readers, press Left for the previous page or Right for the next. Tap the outer 28% of either side of the page to turn it. Right-to-left EPUBs reverse the tap zones. The center stays available for normal reading gestures.
 
-On Android, Volume Up goes back and Volume Down advances while reading. Open a reader dialog or leave the reader to adjust sound normally. On iOS, tap the speaker icon to enable page turns from system volume changes for the current session. This also changes the sound level. At the minimum or maximum, pressing farther in that direction produces no change and cannot turn a page.
+On Android, enable **Physical page-turn buttons** in Device & Appearance. Volume Up goes back and Volume Down advances while reading. Open a reader dialog or leave the reader to adjust sound normally. On iOS, tap the speaker icon to enable page turns from system volume changes for the current session. This also changes the sound level. At the minimum or maximum, pressing farther in that direction produces no change and cannot turn a page.
 
 ### Highlights and comments
 

@@ -1,3 +1,4 @@
+import 'eink.dart';
 import 'organization.dart';
 
 import 'dart:convert';
@@ -197,16 +198,17 @@ class _NotesLibraryState extends State<NotesLibrary> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Row(
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          const Expanded(
-            child: Text(
-              'Your notes',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -.7,
-              ),
+          const Text(
+            'Your notes',
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -.7,
             ),
           ),
           if (NoteLocation.supported) const NoteLocation(),
@@ -230,14 +232,48 @@ class _NotesLibraryState extends State<NotesLibrary> {
             return Text('Could not load notes. ${snapshot.error}');
           }
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: DisplayLoading());
           }
           final entries = snapshot.requireData;
           if (entries.isEmpty) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Text(
-                'Create a note here or highlight a passage in a book. Both will appear here.',
+            return Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: (display.enabled
+                      ? Colors.black
+                      : const Color(0xFFECEDE8)),
+                ),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.edit_note_rounded,
+                    size: 36,
+                    color: (display.enabled
+                        ? Colors.black
+                        : const Color(0xFF858B85)),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No notes yet',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Create a note here or highlight a passage in a book. Both will appear here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: (display.enabled
+                          ? Colors.black
+                          : const Color(0xFF858B85)),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ),
             );
           }

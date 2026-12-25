@@ -1,7 +1,7 @@
 name: poliplay
 description: A unified home for the media you love.
 publish_to: 'none'
-version: 0.2.0+5
+version: 0.2.2+7
 
 environment:
   sdk: '>=3.13.0 <4.0.0'
@@ -13,6 +13,8 @@ dependencies:
   collection: ^1.19.1
   archive: ^4.0.0
   file_picker: ^8.3.7
+  ffi: ^2.2.0
+  path: ^1.9.1
   galley: 0.2.3
   package_info_plus: ^9.0.1
   path_provider: ^2.1.6
@@ -35,3 +37,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - docs/privacy.md
+    - Assets/poliplay.png
+    - Assets/poliplay_ink.png

@@ -1,3 +1,6 @@
+import 'eink.dart';
+import 'device.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -59,15 +62,25 @@ class _ReaderControlsState extends State<ReaderControls>
     }
     final key = event.logicalKey;
     if (key != LogicalKeyboardKey.arrowLeft &&
-        key != LogicalKeyboardKey.arrowRight) {
+        key != LogicalKeyboardKey.arrowRight &&
+        !((display.enabled ||
+                display.device.has(DeviceOption.pageKeys) ||
+                display.device.layout == InterfaceLayout.desktop ||
+                display.device.has(DeviceOption.laptop)) &&
+            (key == LogicalKeyboardKey.pageUp ||
+                key == LogicalKeyboardKey.pageDown))) {
       return KeyEventResult.ignored;
     }
-    widget.turn(key == LogicalKeyboardKey.arrowLeft ? -1 : 1);
+    widget.turn(
+      key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.pageUp
+          ? -1
+          : 1,
+    );
     return KeyEventResult.handled;
   }
 
   void sync() {
-    if (active && (Platform.isAndroid || iosVolume)) {
+    if (active && ((Platform.isAndroid && display.volume) || iosVolume)) {
       subscription ??= channel.receiveBroadcastStream().listen(
         (direction) {
           if (active && (direction == 1 || direction == -1)) {
