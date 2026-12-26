@@ -4,6 +4,31 @@ import 'package:material_ui/material_ui.dart';
 import 'package:poliplay/reader_controls.dart';
 
 void main() {
+  testWidgets('last page prompts once and allows an explicit retry', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navigator, home: const SizedBox()),
+    );
+    final advance = navigator.currentState!.push<bool>(
+      MaterialPageRoute(builder: (_) => const _TestReader()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Book Two'), findsNothing);
+    await tester.tap(find.text('Forward'));
+    await tester.pumpAndSettle();
+    expect(find.text('Book Two'), findsOneWidget);
+    await tester.tap(find.text('Stay here'));
+    await tester.pumpAndSettle();
+    expect(find.text('Book Two'), findsNothing);
+    await tester.tap(find.text('Forward'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open next book'));
+    await tester.pumpAndSettle();
+    expect(await advance, isTrue);
+  });
+
   test('only outer page strips turn pages', () {
     expect(edgeDirection(20, 100), -1);
     expect(edgeDirection(50, 100), 0);
@@ -48,4 +73,33 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     expect(turns, [-1, 1, 1]);
   });
+}
+
+class _TestReader extends StatefulWidget {
+  const _TestReader();
+
+  @override
+  State<_TestReader> createState() => _TestReaderState();
+}
+
+class _TestReaderState extends State<_TestReader>
+    with NextBookPrompt<_TestReader> {
+  @override
+  String get nextTitle => 'Book Two';
+
+  @override
+  bool atBookEnd = false;
+
+  @override
+  Widget build(BuildContext context) {
+    checkBookEnd();
+    return Scaffold(
+      body: TextButton(
+        onPressed: atBookEnd
+            ? promptNextBook
+            : () => setState(() => atBookEnd = true),
+        child: const Text('Forward'),
+      ),
+    );
+  }
 }

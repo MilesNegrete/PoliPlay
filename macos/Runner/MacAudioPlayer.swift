@@ -1,5 +1,9 @@
+#if os(iOS)
+import Flutter
+#else
 import AppKit
 import FlutterMacOS
+#endif
 import AVFoundation
 
 // One local transport shared by the music queue and audiobook controller.
@@ -80,6 +84,7 @@ final class MacAudioPlayer {
       loop = args["loop"] as? Bool ?? false
     }
     switch method {
+    #if os(macOS)
     case "artwork":
       guard let source = args["path"] as? String else { reply(.success([:])); return }
       DispatchQueue.global(qos: .utility).async {
@@ -102,6 +107,7 @@ final class MacAudioPlayer {
         DispatchQueue.main.async { reply(.success(["bytes": FlutterStandardTypedData(bytes: bytes)])) }
       }
       return
+    #endif
     case "tags", "open":
       guard let source = args["path"] as? String else {
         reply(.failure(CocoaError(.fileReadInvalidFileName)))

@@ -24,16 +24,24 @@ void main() {
       final org = create();
       org.assign(books, {'a', 'b'}, 'Stories');
       org.data['books:a']!['Shelf'] = 'Favorites';
-      org.move(books, 1, -1);
+      org.move(books, 1, 0);
       org.setupDismissed = true;
       org.hiddenSections.add('pictures');
       org.toggleArtwork('books');
+      org.updateBook(org.book(books.first), books, {
+        'Author': 'A. Smith',
+        'Publisher': 'North Press',
+        'ISBN': '9780306406157',
+      });
       await org.saved;
       final restored = create();
       await restored.load();
       final sorted = books.map(restored.book).toList()..sort(restored.compare);
       expect(sorted.map((b) => b.title), ['Beta', 'Alpha']);
       expect(sorted.every((b) => b.fields['series'] == 'Stories'), isTrue);
+      expect(sorted.last.author, 'A. Smith');
+      expect(sorted.last.fields['publisher'], 'North Press');
+      expect(sorted.last.fields['identifier'], '9780306406157');
       expect(restored.bySeries, isTrue);
       expect(restored.setupDismissed, isTrue);
       expect(restored.hiddenSections, {'pictures'});

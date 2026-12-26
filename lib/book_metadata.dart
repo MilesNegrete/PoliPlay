@@ -32,19 +32,32 @@ Map<String, String> packageFields(XmlDocument doc) {
   return fields;
 }
 
+Map<String, String> fieldsFromBytes(
+  String format,
+  Uint8List head, [
+  Uint8List? tail,
+]) {
+  if (format == 'mobi') return mobiFields(head);
+  var text = latin1.decode(head);
+  if (tail != null && tail.isNotEmpty) {
+    text += '\n${latin1.decode(tail)}';
+  }
+  return pdfFields(text);
+}
+
 Future<Map<String, String>> readFields(File file, String format) async {
   final handle = await file.open();
   try {
     const limit = 1024 * 1024;
     final head = await handle.read(limit);
-    if (format == 'mobi') return mobiFields(head);
+    if (format == 'mobi') return fieldsFromBytes(format, head);
     final length = await handle.length();
-    var text = latin1.decode(head);
+    Uint8List? tail;
     if (length > limit) {
       await handle.setPosition(length > 2 * limit ? length - limit : limit);
-      text += '\n${latin1.decode(await handle.read(limit))}';
+      tail = await handle.read(limit);
     }
-    return pdfFields(text);
+    return fieldsFromBytes(format, head, tail);
   } finally {
     await handle.close();
   }

@@ -7,6 +7,8 @@ final playbackChannel = MethodChannel(
       ? 'poliplay/windows_music'
       : Platform.isMacOS
       ? 'poliplay/macos_music'
+      : Platform.isIOS
+      ? 'poliplay/ios_music'
       : 'poliplay/android_music',
 );
 
@@ -31,6 +33,8 @@ class LibraryMediaFile {
     this.album,
     this.number = 0,
     this.indexed = false,
+    this.size = 0,
+    this.modified = 0,
   });
 
   final String path;
@@ -42,6 +46,14 @@ class LibraryMediaFile {
   final String? album;
   final int number;
   final bool indexed;
+  final int size;
+  final int modified;
+
+  bool sameFile(int size, int modified) =>
+      size > 0 &&
+      modified > 0 &&
+      this.size == size &&
+      this.modified == modified;
 
   String get displayName => title ?? name;
   String get artistName => artist ?? 'Unknown artist';
@@ -49,9 +61,10 @@ class LibraryMediaFile {
 
   bool matches(String query) => [
     name,
+    path,
+    ?folder,
     displayName,
-    artistName,
-    albumName,
+    if (kind == MediaKind.music) ...[artistName, albumName],
   ].any((text) => text.toLowerCase().contains(query.trim().toLowerCase()));
 
   Future<LibraryMediaFile> readTags() async {
@@ -76,6 +89,8 @@ class LibraryMediaFile {
         artist: tag('artist'),
         album: tag('album'),
         number: tags?['track'] as int? ?? 0,
+        size: size,
+        modified: modified,
       );
     } on PlatformException {
       return this;
@@ -162,12 +177,15 @@ class MediaScanner {
       final name = entity.path.split(Platform.pathSeparator).last;
       final kind = kindFor(name);
       if (kind != null) {
+        final stat = await entity.stat();
         media.add(
-          await LibraryMediaFile(
+          LibraryMediaFile(
             path: entity.path,
             name: name,
             kind: kind,
-          ).readTags(),
+            size: stat.size,
+            modified: stat.modified.millisecondsSinceEpoch,
+          ),
         );
       }
     }

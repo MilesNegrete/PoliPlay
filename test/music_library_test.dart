@@ -76,6 +76,13 @@ void main() {
     await tester.enterText(find.byType(TextField), 'coast');
     await tester.pumpAndSettle();
     expect(find.byType(ArtworkTile), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Details').first);
+    await tester.pumpAndSettle();
+    expect(find.text('File location'), findsOneWidget);
+    expect(find.text(second.path), findsOneWidget);
+    expect(queue.current, isNull);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(ArtworkTile).first);
     await tester.pumpAndSettle();
     expect(queue.order, [second, first]);

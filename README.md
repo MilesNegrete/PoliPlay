@@ -4,7 +4,7 @@ PoliPlay is a unified library for books, audiobooks, photos, videos, and music.
 
 ## Device setup
 
-Fresh Android installations offer five optional steps. Choose the display type and device features, adjust reading controls, select library sections and a starting section, then add folders or finish later. **More options → Device & Appearance** lets you change these choices or run setup again on Android. iOS uses the available window and supported hinge information automatically.
+Fresh Android installations offer five optional steps. Choose the display type and device features, adjust reading controls, select library sections and a starting section, then add folders or finish later. **More options → Settings → Device and Appearance** lets you change these choices or run setup again on Android. iOS uses the available window and supported hinge information automatically.
 
 In the library, **Ctrl+1** through **Ctrl+8** open visible sections in order, **Ctrl+,** opens settings and **Ctrl+Space** toggles playback. On wide screens, select the info button in the Books list to preview details. Expand the music player to use it beside the library when space permits.
 
@@ -12,11 +12,11 @@ On Android, dropping supported media from another app copies it into PoliPlay's 
 
 ## Privacy and support
 
-Open **More options → About PoliPlay** to see your version and build number, read the [privacy policy](docs/privacy.md) offline, contact the developer or view registered open-source licenses. If you report a problem, include the steps to reproduce it. You can review a report in **More options → Diagnostics** and decide whether to share it. Avoid including private media, notes or a catalog export in a support request.
+Open **More options → About PoliPlay** to see your version and build number, read the [privacy policy](docs/privacy.md) offline, contact the developer or view registered open-source licenses. If you report a problem, include the steps to reproduce it. You can review a report in **More options → Settings → Diagnostics** and decide whether to share it. Avoid including private media, notes or a catalog export in a support request.
 
 ## Front end
 
-The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **More options → Scan folder for all media** to add a folder. PoliPlay keeps every saved folder, including separate folders on the same volume and folders on other volumes. Open **Books**, **Audiobooks**, **Pictures**, **Music**, or **Video** to browse each collection. Supported files include EPUB, classic MOBI and PDF books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
+The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **Scan folder for all media** to add a folder. PoliPlay keeps every saved folder, including separate folders on the same volume and folders on other volumes. Open **Books**, **Audiobooks**, **Pictures**, **Music**, or **Video** to browse each collection. Supported files include EPUB, classic MOBI and PDF books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
 
 ## Shelves and book series
 
@@ -24,7 +24,9 @@ On Android, tap the menu icon or swipe in from the left to open the library draw
 
 In Books, Music, and Video, tap the grid icon next to the shelf filter to browse artwork only. Tap the list icon to restore details. Each library remembers its view. Missing artwork uses a title tile. Long-press a song for playback and playlist options.
 
-In Books, use the pencil for a single book. Long-press a book or choose **More options → Select** for a batch. Tap more books or use **Select all** for the current shelf. Tap the list with a plus sign, choose **Add to Series** or **Add to Shelf**, and enter or pick a name. Each item has one shelf. New series members follow existing books in selection order. Use the arrows to reorder them. Sort by title, author, series, file location, format, or word count (longest first).
+In Books, use the pencil for a single book. Long-press a book or choose **More options → Select** for a batch. Tap more books or use **Select all** for the current shelf. Tap the list with a plus sign, choose **Add to Series** or **Add to Shelf**, and enter or pick a name. Each item has one shelf. New series members follow existing books in selection order. Sort by title, author, series, file location, format, or word count (longest first).
+
+Sort by **Series** to browse each series as one stacked tile. The front cover is the furthest book you have started, or the first book if the series is unread. Tap the tile to open that book. Long-press or right-click a series for **Edit Series Metadata**, **Jump to...**, and **Select**. Series metadata changes apply to every book in the series. **Jump to...** lists the books in order so you can open one or choose its position in the series.
 
 In Notes, Video, Music, and Pictures, long-press or right-click an item and choose **Edit Metadata**. Clear the shelf field to remove an item. Changes survive rescans at the same path. Book covers, embedded song artwork, and video previews are loaded locally when available.
 
@@ -36,7 +38,7 @@ These are one-time moves of original files. PoliPlay keeps filenames, skips miss
 
 ## Editing library metadata in SQLite
 
-Choose **More options → Export SQLite database**. Open the exported file with a SQLite editor or script. The `catalog` table has one row per item. Keep `kind`, `path`, and `original` unchanged so PoliPlay can match each item and detect conflicts. The file includes private titles and paths, so review it before sharing.
+Choose **More options → Settings → Export SQLite Database**. Open the exported file with a SQLite editor or script. The `catalog` table has one row per item. Keep `kind`, `path`, and `original` unchanged so PoliPlay can match each item and detect conflicts. The file includes private titles and paths, so review it before sharing.
 
 - Edit `Title` and `Shelf` for display names and organization. Notes use their edition ID as the path. Note text stays in Markdown.
 - Books also have `Author`, `Series`, numeric `"order"`, and `fields` (a JSON object of string metadata). Use the dedicated columns for title, author, and series. Format and word count are informational.
@@ -44,7 +46,7 @@ Choose **More options → Export SQLite database**. Open the exported file with 
 
 For example, `UPDATE catalog SET Shelf = 'Favorites' WHERE kind = 'books' AND Author = 'Ursula K. Le Guin';` changes a group of books in one step.
 
-Commit changes and close the database. Choose **More options → Import SQLite database** and confirm the matching item count. Only edited fields on existing items are merged. If the same field changed locally, export a fresh copy and reconcile the edits. Adding or deleting rows does not add or remove files. The export contains metadata only and excludes media, reading history, and playback state.
+Commit changes and close the database. Choose **More options → Settings → Import SQLite Database** and confirm the matching item count. Only edited fields on existing items are merged. If the same field changed locally, export a fresh copy and reconcile the edits. Adding or deleting rows does not add or remove files. The export contains metadata only and excludes media, reading history, and playback state.
 
 ## Video
 
@@ -61,13 +63,13 @@ Use Flutter 3.50.3 (which includes Dart 3.14.3) to match the project's lockfile.
 - On macOS, install full Xcode, open it to complete setup, and check `flutter doctor -v`. Run `flutter run -d macos`. Use `flutter build macos --release` for a release build.
 - For Android, install the Android SDK and accept its licenses with `flutter doctor --android-licenses`. Run `flutter build apk --debug` to build `build/app/outputs/flutter-apk/app-debug.apk`, or use `flutter run` with an Android device or emulator.
 
-The macOS app uses Swift Package Manager and runs in the App Sandbox. Select a folder with **Scan folder for all media** to grant read-only access. PoliPlay saves a security-scoped bookmark for each folder. macOS does not allow scanning an entire volume, so add each media folder separately, such as Books, Music, and Video. If a volume is disconnected, the saved entries stay in the library. Reconnect the volume, or choose **More options → Library folders → Reconnect**.
+The macOS app uses Swift Package Manager and runs in the App Sandbox. Select a folder with **Scan folder for all media** to grant read-only access. PoliPlay saves a security-scoped bookmark for each folder. macOS does not allow scanning an entire volume, so add each media folder separately, such as Books, Music, and Video. If a volume is disconnected, the saved entries stay in the library. Reconnect the volume, or choose **More options → Settings → Library Folders → Reconnect**.
 
 ## First launch on Android
 
 Choose **Choose a folder**, open a media folder in the Android picker and tap **Use this folder → Allow**. If Android disables the button, open a subfolder. PoliPlay requests persistent read access to the selected folder and its subfolders. Local media stays in place and works offline. Choose **Skip for now** to use Notes without granting access. Cancelling the picker leaves setup available.
 
-Use **More options → Library folders** to add another location, rescan for new media or remove a folder. This works on Android and desktop. Removal releases that folder’s saved read permission and removes its entries from the library. Original files and notes stay in place. Overlapping folders can still provide access to the same files.
+Use **More options → Settings → Library Folders** to add another location, rescan for new media or remove a folder. This works on Android and desktop. Removal releases that folder’s saved read permission and removes its entries from the library. Original files and notes stay in place. Overlapping folders can still provide access to the same files.
 
 If Home reports missing access, reconnect removable storage or choose **Review folders → Reconnect** and select the original folder again. For moved or renamed folders, add the new location before removing the old one. Folder changes can affect path-based progress and playlist links.
 

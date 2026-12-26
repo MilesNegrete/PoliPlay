@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import AVFoundation
+import AVKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -13,6 +14,41 @@ import AVFoundation
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    #if targetEnvironment(simulator)
+    let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PoliPlayVideo")!
+    registrar.register(SimulatorVideoFactory(registrar.messenger()), withId: "poliplay/video")
+    #endif
+    let audio = MacAudioPlayer()
+    FlutterMethodChannel(
+      name: "poliplay/ios_music",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      if call.method == "prepareVideo" || call.method == "play" || call.method == "open" {
+        do {
+          let session = AVAudioSession.sharedInstance()
+          try session.setCategory(.playback)
+          try session.setActive(true)
+        } catch {
+          result(FlutterError(code: "audio_session", message: error.localizedDescription, details: nil))
+          return
+        }
+      }
+      if call.method == "prepareVideo" {
+        #if targetEnvironment(simulator)
+        result(true)
+        #else
+        result(false)
+        #endif
+        return
+      }
+      audio.handle(call.method, call.arguments as? [String: Any] ?? [:]) { response in
+        switch response {
+        case .success(let state): result(state)
+        case .failure(let error):
+          result(FlutterError(code: "playback", message: error.localizedDescription, details: nil))
+        }
+      }
+    }
     SceneDelegate.registerFiles(engineBridge.applicationRegistrar.messenger())
     FlutterEventChannel(
       name: "poliplay/reader_keys",
@@ -63,3 +99,59 @@ private final class ReaderVolumeObserver: NSObject, FlutterStreamHandler {
     }
   }
 }
+
+#if targetEnvironment(simulator)
+// The bundled simulator libmpv has no audio output driver.
+private final class SimulatorVideoFactory: NSObject, FlutterPlatformViewFactory {
+  let messenger: FlutterBinaryMessenger
+  init(_ messenger: FlutterBinaryMessenger) { self.messenger = messenger }
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+  func create(withFrame frame: CGRect, viewIdentifier id: Int64, arguments args: Any?) -> FlutterPlatformView {
+    SimulatorVideo(frame, id, args as! [String: Any], messenger)
+  }
+}
+
+private final class SimulatorVideo: NSObject, FlutterPlatformView {
+  private let controller = AVPlayerViewController()
+  private let player: AVPlayer
+  private let channel: FlutterMethodChannel
+  private var observer: Any?
+  private var status: NSKeyValueObservation?
+
+  init(_ frame: CGRect, _ id: Int64, _ args: [String: Any], _ messenger: FlutterBinaryMessenger) {
+    player = AVPlayer(url: URL(fileURLWithPath: args["path"] as! String))
+    channel = FlutterMethodChannel(name: "poliplay/video/\(id)", binaryMessenger: messenger)
+    super.init()
+    controller.view.frame = frame
+    controller.player = player
+    controller.allowsPictureInPicturePlayback = false
+    let offset = (args["offset"] as? NSNumber)?.int64Value ?? 0
+    status = player.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+      DispatchQueue.main.async {
+        guard let self, let item = self.player.currentItem else { return }
+        if item.status == .failed {
+          self.channel.invokeMethod("error", arguments: item.error?.localizedDescription ?? "Playback failed")
+        } else if item.status == .readyToPlay {
+          if args["audioOnly"] as? Bool == true {
+            for track in item.tracks where track.assetTrack?.mediaType == .video { track.isEnabled = false }
+          }
+          if offset > 0 { self.player.seek(to: CMTime(value: offset, timescale: 1000)) }
+          self.player.play()
+        }
+      }
+    }
+    observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 1000), queue: .main) { [weak self] time in
+      guard let self, time.isNumeric, time.seconds > 0 else { return }
+      let done = time >= (self.player.currentItem?.duration ?? .positiveInfinity)
+      self.channel.invokeMethod("position", arguments: done ? 0 : Int64(time.seconds * 1000))
+    }
+  }
+  func view() -> UIView { controller.view }
+  deinit {
+    player.pause()
+    if let observer { player.removeTimeObserver(observer) }
+  }
+}
+#endif

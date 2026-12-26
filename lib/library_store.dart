@@ -36,6 +36,8 @@ class LibrarySnapshot {
             format: item['format'] ?? 'epub',
             fields: Map<String, String>.from(item['fields'] ?? {}),
             wordCount: (item['wordCount'] as num?)?.toInt() ?? 0,
+            size: (item['size'] as num?)?.toInt() ?? 0,
+            modified: (item['modified'] as num?)?.toInt() ?? 0,
           ),
         )
         .toList();
@@ -50,6 +52,8 @@ class LibrarySnapshot {
           (item) => LibraryPhoto(
             path: item['path'] as String,
             name: item['name'] as String,
+            size: (item['size'] as num?)?.toInt() ?? 0,
+            modified: (item['modified'] as num?)?.toInt() ?? 0,
           ),
         )
         .toList();
@@ -71,6 +75,8 @@ class LibrarySnapshot {
             album: item['album'] as String?,
             number: item['number'] as int? ?? 0,
             indexed: item['indexed'] == true,
+            size: (item['size'] as num?)?.toInt() ?? 0,
+            modified: (item['modified'] as num?)?.toInt() ?? 0,
           ),
         )
         .toList();
@@ -94,11 +100,20 @@ class LibrarySnapshot {
             'format': book.format,
             'fields': book.fields,
             'wordCount': book.wordCount,
+            if (book.size > 0) 'size': book.size,
+            if (book.modified > 0) 'modified': book.modified,
           },
         )
         .toList(),
     'photos': photos
-        .map((photo) => {'path': photo.path, 'name': photo.name})
+        .map(
+          (photo) => {
+            'path': photo.path,
+            'name': photo.name,
+            if (photo.size > 0) 'size': photo.size,
+            if (photo.modified > 0) 'modified': photo.modified,
+          },
+        )
         .toList(),
     'mediaFiles': mediaFiles
         .map(
@@ -107,6 +122,8 @@ class LibrarySnapshot {
             'name': media.name,
             'kind': media.kind.name,
             if (media.folder != null) 'folder': media.folder,
+            if (media.size > 0) 'size': media.size,
+            if (media.modified > 0) 'modified': media.modified,
             if (media.indexed) ...{
               'indexed': true,
               'title': media.title,
@@ -162,13 +179,14 @@ class AndroidLibraryIndex {
           for (final existing in folder.books)
             if (AndroidLibrary.documentKey(existing.path) ==
                 AndroidLibrary.documentKey(book.path))
-              EpubBook(
-                path: existing.path,
+              existing.copyWith(
                 title: book.title,
                 author: book.author,
                 fields: book.fields,
                 format: book.format,
                 wordCount: book.wordCount,
+                size: book.size,
+                modified: book.modified,
               )
             else
               existing,
@@ -186,14 +204,7 @@ class AndroidLibraryIndex {
             books: [
               for (final book in folder.books)
                 if (paths[book.path] case final path?)
-                  EpubBook(
-                    path: path,
-                    title: book.title,
-                    author: book.author,
-                    fields: book.fields,
-                    format: book.format,
-                    wordCount: book.wordCount,
-                  )
+                  book.copyWith(path: path)
                 else
                   book,
             ],

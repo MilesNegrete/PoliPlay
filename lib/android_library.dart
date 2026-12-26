@@ -28,7 +28,16 @@ class AndroidLibrary {
   }
 
   static Future<
-    List<({String uri, String name, String mimeType, String? folder})>
+    List<
+      ({
+        String uri,
+        String name,
+        String mimeType,
+        String? folder,
+        int size,
+        int modified,
+      })
+    >
   >
   listFiles(String uri) async {
     final result = await _channel.invokeListMethod<Map<Object?, Object?>>(
@@ -42,8 +51,45 @@ class AndroidLibrary {
           name: file['name'] as String,
           mimeType: file['mimeType'] as String,
           folder: file['folder'] as String?,
+          size: int.tryParse('${file['size'] ?? ''}') ?? 0,
+          modified: int.tryParse('${file['modified'] ?? ''}') ?? 0,
         ),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  static Future<int> fileSize(String uri) async {
+    if (!isContentUri(uri)) return File(uri).length();
+    return await _channel.invokeMethod<int>('fileSize', {'uri': uri}) ?? 0;
+  }
+
+  static Future<Uint8List> readRange(String uri, int offset, int length) async {
+    if (!isContentUri(uri)) {
+      final file = await File(uri).open();
+      try {
+        await file.setPosition(offset);
+        return await file.read(length);
+      } finally {
+        await file.close();
+      }
+    }
+    final bytes = await _channel.invokeMethod<Uint8List>('range', {
+      'uri': uri,
+      'offset': offset,
+      'length': length,
+    });
+    if (bytes == null) {
+      throw const FileSystemException('The file is unavailable.');
+    }
+    return bytes;
+  }
+
+  static Future<Uint8List?> thumbnail(String uri, {int maxSize = 480}) async {
+    if (!isContentUri(uri)) return null;
+    final bytes = await _channel.invokeMethod<Uint8List>('thumbnail', {
+      'uri': uri,
+      'max': maxSize,
+    });
+    return bytes == null || bytes.isEmpty ? null : bytes;
   }
 
   // A document can be reached through more than one persisted tree grant.

@@ -181,3 +181,49 @@ class ReaderVolumeButton extends StatelessWidget {
     );
   }
 }
+
+mixin NextBookPrompt<T extends StatefulWidget> on State<T> {
+  String? get nextTitle;
+  bool get atBookEnd;
+
+  bool _prompted = false;
+  bool _showing = false;
+
+  void checkBookEnd() {
+    if (nextTitle == null || _prompted || _showing || !atBookEnd) return;
+    _prompted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (atBookEnd && ModalRoute.of(context)?.isCurrent == true) {
+        promptNextBook();
+      } else {
+        _prompted = false;
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> promptNextBook() async {
+    if (_showing || nextTitle == null) return;
+    _showing = _prompted = true;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Next Book?'),
+        content: Text(nextTitle!),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Stay here'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Open next book'),
+          ),
+        ],
+      ),
+    );
+    _showing = false;
+    if (mounted && accepted == true) Navigator.pop(context, true);
+  }
+}

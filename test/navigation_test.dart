@@ -183,7 +183,19 @@ void main() {
       await tap(find.byTooltip('Cancel selection'));
     }
     await tap(find.byTooltip('More options'));
-    await tap(find.text('Library sections'));
+    expect(find.byType(PopupMenuItem<String>), findsNWidgets(3));
+    await tap(find.text('Settings'));
+    expect(find.byType(SimpleDialogOption), findsNWidgets(6));
+    for (final label in [
+      'Library Folders',
+      'Device and Appearance',
+      'Diagnostics',
+      'Export SQLite Database',
+      'Import SQLite Database',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tap(find.text('Library Sections'));
     await tap(
       find.descendant(
         of: find.byType(AlertDialog),
@@ -248,6 +260,25 @@ void main() {
             find.text(item),
             item == section.value ? findsOneWidget : findsNothing,
           );
+        }
+        final path = const {
+          'Pictures': 'lake.jpg',
+          'Music': 'song.mp3',
+          'Video': 'clip.mp4',
+        }[section.key];
+        if (path != null) {
+          await tester.enterText(find.byType(TextField), 'missing');
+          await tester.pumpAndSettle();
+          expect(find.text('No matches.'), findsOneWidget);
+          await tester.enterText(find.byType(TextField), path.toUpperCase());
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Details'));
+          await tester.pumpAndSettle();
+          expect(find.text(path), findsOneWidget);
+          await tester.tap(find.text('Close'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Clear search'));
+          await tester.pumpAndSettle();
         }
         if (['Books', 'Music', 'Video'].contains(section.key)) {
           await tester.tap(find.byTooltip('Show artwork only'));

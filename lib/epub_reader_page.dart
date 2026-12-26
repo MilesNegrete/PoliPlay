@@ -1,3 +1,4 @@
+import 'reader_metadata.dart';
 import 'eink.dart';
 import 'device.dart';
 
@@ -16,6 +17,8 @@ import 'reader_controls.dart';
 import 'reader_selection.dart';
 import 'reader_progress.dart';
 import 'mobi_reader.dart';
+import 'epub_scanner.dart';
+import 'stable_viewport.dart';
 
 const _lightReaderBackground = Color(0xFFF2EEE5);
 const _darkReaderBackground = Color(0xFF151719);
@@ -108,20 +111,30 @@ class _RecentBook with WidgetsBindingObserver {
   final galley.EpubBook book;
   final _ReaderAppearance appearance;
   late final Timer _expiry;
-  static _RecentBook? _recent;
+  bool _alive = true;
+  static final _recent = <_RecentBook>[];
 
   void retain() {
-    _recent?.discard();
-    _recent = this;
+    _recent.removeWhere((item) {
+      if (item.path == path) {
+        item.discard();
+        return true;
+      }
+      return false;
+    });
+    while (_recent.length >= 3) {
+      _recent.removeAt(0).discard();
+    }
+    _recent.add(this);
     WidgetsBinding.instance.addObserver(this);
-    _expiry = Timer(const Duration(minutes: 2), discard);
+    _expiry = Timer(const Duration(minutes: 10), discard);
   }
 
   static _RecentBook? take(String path, FileStat stat) {
-    final cached = _recent;
-    if (cached == null) return null;
-    if (cached.path != path ||
-        stat.type != FileSystemEntityType.file ||
+    final index = _recent.indexWhere((item) => item.path == path);
+    if (index < 0) return null;
+    final cached = _recent[index];
+    if (stat.type != FileSystemEntityType.file ||
         cached.stat.modified != stat.modified ||
         cached.stat.changed != stat.changed ||
         cached.stat.size != stat.size ||
@@ -134,7 +147,7 @@ class _RecentBook with WidgetsBindingObserver {
   }
 
   void _detach() {
-    _recent = null;
+    _recent.remove(this);
     _expiry.cancel();
     WidgetsBinding.instance.removeObserver(this);
   }
@@ -143,7 +156,8 @@ class _RecentBook with WidgetsBindingObserver {
   void didHaveMemoryPressure() => discard();
 
   void discard() {
-    if (_recent != this) return;
+    if (!_alive) return;
+    _alive = false;
     _detach();
     controller.dispose();
     unawaited(book.close());
@@ -160,11 +174,17 @@ class EpubReaderPage extends StatefulWidget {
     this.source,
     this.quote,
     this.author,
+    this.libraryPath,
+    this.nextTitle,
+    this.onMetadata,
   });
 
   final String path;
   final bool isMobi;
   final String? source;
+  final String? libraryPath;
+  final String? nextTitle;
+  final SaveMetadata? onMetadata;
   final LinkedQuote? quote;
   final String title;
   final int wordCount;
@@ -175,7 +195,24 @@ class EpubReaderPage extends StatefulWidget {
 }
 
 class _EpubReaderPageState extends State<EpubReaderPage>
-    with NoteControls<EpubReaderPage> {
+    with NoteControls<EpubReaderPage>, NextBookPrompt<EpubReaderPage> {
+  @override
+  String? get nextTitle => widget.nextTitle;
+
+  @override
+  bool get atBookEnd =>
+      !_isOpening &&
+      _controller.value.status is galley.ReaderReady &&
+      _controller.value.isLastPage;
+
+  void _turnForward() {
+    if (atBookEnd && nextTitle != null) {
+      promptNextBook();
+    } else {
+      _controller.next();
+    }
+  }
+
   @override
   String get quoteSource => widget.source ?? widget.path;
   @override
@@ -239,6 +276,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   _ReaderAppearance _appearance = const _ReaderAppearance();
   double? _lastReadingProgress;
   double _partialWordCount = 0;
+  late int _wordCount = widget.wordCount;
   bool _ignoreProgrammaticProgress = false;
   String? _error;
   bool _isOpening = true;
@@ -255,6 +293,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     unawaited(_openBook());
   }
 
+  Future<void> _countWords() async {
+    final words = await EpubScanner().countWords(widget.path);
+    if (mounted && words > 0) setState(() => _wordCount = words);
+  }
+
   Future<void> _openBook() async {
     try {
       final stat = await FileStat.stat(widget.path);
@@ -269,8 +312,10 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         _controller.preferences = _appearance.preferences;
         _lastReadingProgress = _controller.value.progress;
         _eventSubscription = _controller.events.listen(_handleReaderEvent);
-        _loadNotes();
         setState(() => _isOpening = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _loadNotes();
+        });
         return;
       }
 
@@ -280,9 +325,15 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       _appearance = _ReaderAppearance.fromJson(savedState.settings);
       _controller.preferences = _appearance.preferences;
 
-      final book = widget.isMobi
-          ? await galley.EpubBook.fromBytes(await openMobi(widget.path))
-          : await galley.EpubBook.open(widget.path);
+      final galley.EpubBook book;
+      if (widget.isMobi) {
+        final cached = await cachedMobiEpub(widget.path);
+        book = cached != null
+            ? await galley.EpubBook.open(cached)
+            : await galley.EpubBook.fromBytes(await openMobi(widget.path));
+      } else {
+        book = await galley.EpubBook.open(widget.path);
+      }
       if (!mounted) {
         await book.close();
         return;
@@ -301,9 +352,14 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         }
       }
       await _controller.open(book, at: resumePosition);
-      if (mounted) _loadNotes();
       _lastReadingProgress ??= _controller.value.progress;
       if (mounted) setState(() => _isOpening = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadNotes();
+      });
+      if (!widget.isMobi && _wordCount == 0) {
+        unawaited(_countWords());
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -346,8 +402,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         origin == galley.PageChangeOrigin.accessibility ||
         origin == galley.PageChangeOrigin.program &&
             !_ignoreProgrammaticProgress;
-    if (countsAsReading && progress > previous && widget.wordCount > 0) {
-      _partialWordCount += widget.wordCount * (progress - previous);
+    if (countsAsReading && progress > previous && _wordCount > 0) {
+      _partialWordCount += _wordCount * (progress - previous);
       final words = _partialWordCount.floor();
       if (words > 0) {
         _partialWordCount -= words;
@@ -454,6 +510,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         fingerprint,
         position.toJson(),
         progress: progress,
+        path: widget.libraryPath ?? widget.source ?? widget.path,
       );
     } catch (_) {
       // A failed progress write should not interrupt reading.
@@ -585,7 +642,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       if (direction < 0) {
         _controller.previous();
       } else {
-        _controller.next();
+        _turnForward();
       }
     },
     child: Scaffold(
@@ -679,36 +736,90 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                       ),
                     );
                   }
+                  checkBookEnd();
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      LayoutBuilder(
-                        builder: (_, constraints) => galley.GalleyReader(
-                          onTap: display.device.has(DeviceOption.leftHanded)
-                              ? (point) {
-                                  final edge = edgeDirection(
-                                    point.dx,
-                                    constraints.maxWidth,
-                                  );
-                                  if (edge < 0) _controller.next();
-                                  if (edge > 0) _controller.previous();
-                                }
-                              : null,
-                          edgeTaps: display.device.has(DeviceOption.leftHanded)
-                              ? null
-                              : const galley.EdgeTapZones(
-                                  fraction: edgeFraction,
-                                ),
-                          controller: _controller,
-                          turnDuration: display.reduced
-                              ? Duration.zero
-                              : const Duration(milliseconds: 140),
+                      StableViewport(
+                        delay: display.reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 120),
+                        builder: (_, _) => LayoutBuilder(
+                          builder: (_, constraints) => galley.GalleyReader(
+                            onTap: display.device.has(DeviceOption.leftHanded)
+                                ? (point) {
+                                    final edge = edgeDirection(
+                                      point.dx,
+                                      constraints.maxWidth,
+                                    );
+                                    if (edge < 0) _turnForward();
+                                    if (edge > 0) _controller.previous();
+                                  }
+                                : null,
+                            edgeTaps:
+                                display.device.has(DeviceOption.leftHanded)
+                                ? null
+                                : const galley.EdgeTapZones(
+                                    fraction: edgeFraction,
+                                  ),
+                            controller: _controller,
+                            turnDuration: display.reduced
+                                ? Duration.zero
+                                : const Duration(milliseconds: 140),
+                          ),
                         ),
                       ),
-                      ReaderMouseSelection(
-                        positionAt: _controller.positionAt,
-                        select: _controller.select,
+                      ValueListenableBuilder<galley.ReaderSelection?>(
+                        valueListenable: _controller.selection,
+                        child: ReaderMouseSelection(
+                          positionAt: _controller.positionAt,
+                          select: _controller.select,
+                        ),
+                        builder: (context, selection, child) {
+                          final save = widget.onMetadata;
+                          if (save == null ||
+                              selection == null ||
+                              selection.text.trim().isEmpty) {
+                            return GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              child: child,
+                            );
+                          }
+                          Future<void> menu(Offset point) async {
+                            final overlay =
+                                Overlay.of(context).context.findRenderObject()!
+                                    as RenderBox;
+                            final add = await showMenu<bool>(
+                              context: context,
+                              position: RelativeRect.fromRect(
+                                overlay.globalToLocal(point) & Size.zero,
+                                Offset.zero & overlay.size,
+                              ),
+                              items: const [
+                                PopupMenuItem(
+                                  value: true,
+                                  child: Text('Add metadata'),
+                                ),
+                              ],
+                            );
+                            if (add == true && context.mounted) {
+                              await reviewMetadata(
+                                context,
+                                save,
+                                selection: selection.text,
+                              );
+                            }
+                          }
+
+                          return GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onSecondaryTapUp: (d) => menu(d.globalPosition),
+                            onLongPressStart: (d) => menu(d.globalPosition),
+                            child: child,
+                          );
+                        },
                       ),
+
                       if (_isOpening || state.status is galley.ReaderOpening)
                         ColoredBox(
                           color: (!display.enabled && _appearance.isDark)
@@ -782,10 +893,12 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Next page',
+                              tooltip: atBookEnd && nextTitle != null
+                                  ? 'Next book'
+                                  : 'Next page',
                               onPressed: _book == null || _isOpening
                                   ? null
-                                  : () => _controller.next(),
+                                  : _turnForward,
                               icon: const Icon(Icons.chevron_right_rounded),
                             ),
                           ],

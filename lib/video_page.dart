@@ -2,11 +2,13 @@ import 'eink.dart';
 import 'diagnostics.dart';
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 // media_kit_video's controls use the SDK Material widgets.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -31,6 +33,9 @@ class VideoPage extends StatefulWidget {
 }
 
 class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
+  bool _native = false;
+  MethodChannel? _nativeChannel;
+  Duration? _nativePosition;
   Player? _player;
   VideoController? _controller;
   Timer? _timer;
@@ -49,9 +54,18 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
 
   Future<void> _open() async {
     try {
+      if (Platform.isIOS) {
+        final native = await playbackChannel.invokeMethod<bool>('prepareVideo');
+        if (!mounted) return;
+        if (native == true) {
+          setState(() => _native = true);
+          return;
+        }
+      }
       MediaKit.ensureInitialized();
       final player = _player = Player();
       if (!widget.audioOnly) _controller = VideoController(player);
+      if (Platform.isIOS) setState(() {});
       _subscriptions.addAll([
         player.stream.position.listen((p) {
           if (p > Duration.zero) _started = true;
@@ -99,11 +113,14 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
 
   Future<void> _save() async {
     final state = _player?.state;
-    if (state == null || (!_started && !state.completed)) return;
+    if (_nativePosition == null &&
+        (state == null || (!_started && !state.completed))) {
+      return;
+    }
     try {
       await widget.history.save(
         widget.file.path,
-        state.completed ? Duration.zero : state.position,
+        _nativePosition ?? (state!.completed ? Duration.zero : state.position),
       );
     } catch (_) {
       if (mounted && !_failedSave) {
@@ -132,6 +149,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
   }
 
   void _release() {
+    _nativeChannel?.setMethodCallHandler(null);
     _save();
     _timer?.cancel();
     for (final sub in _subscriptions) {
@@ -152,6 +170,41 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final player = _player;
+    if (_native && _error == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.file.displayName)),
+        body: UiKitView(
+          viewType: 'poliplay/video',
+          creationParamsCodec: const StandardMessageCodec(),
+          creationParams: {
+            'path': widget.file.path,
+            'offset': widget.history.resume(widget.file.path).inMilliseconds,
+            'audioOnly': widget.audioOnly,
+          },
+          onPlatformViewCreated: (id) {
+            if (!mounted) return;
+            _nativeChannel = MethodChannel('poliplay/video/$id')
+              ..setMethodCallHandler((call) async {
+                if (call.method == 'error') {
+                  _fail(call.arguments as String);
+                } else if (call.method == 'position') {
+                  _nativePosition = Duration(
+                    milliseconds: call.arguments as int,
+                  );
+                  if (_nativePosition == Duration.zero) await _save();
+                }
+              });
+            _timer = Timer.periodic(
+              const Duration(seconds: 10),
+              (_) => _save(),
+            );
+          },
+        ),
+      );
+    }
+    if (player == null && _error == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     if (player == null) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.file.name)),

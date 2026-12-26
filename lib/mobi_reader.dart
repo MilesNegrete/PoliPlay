@@ -4,10 +4,37 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:html/parser.dart' as html;
+import 'package:path_provider/path_provider.dart';
 
 Future<Uint8List> openMobi(String path) =>
     Isolate.run(() async => mobiToEpub(await File(path).readAsBytes()));
+
+Future<String?> cachedMobiEpub(String path) async {
+  try {
+    final stat = await File(path).stat();
+    final root = await getApplicationSupportDirectory();
+    final dir = Directory('${root.path}/poliplay/mobi');
+    await dir.create(recursive: true);
+    final key = sha256
+        .convert(
+          utf8.encode(
+            '$path:${stat.size}:${stat.modified.millisecondsSinceEpoch}',
+          ),
+        )
+        .toString();
+    final cached = File('${dir.path}/$key.epub');
+    if (await cached.exists() && await cached.length() > 0) return cached.path;
+    final bytes = await openMobi(path);
+    final temporary = File('${cached.path}.tmp');
+    await temporary.writeAsBytes(bytes, flush: true);
+    await temporary.rename(cached.path);
+    return cached.path;
+  } catch (_) {
+    return null;
+  }
+}
 
 // Classic MOBI stores HTML in independently compressed Palm database records.
 // Repackage in memory so Galley handles pagination, appearance and resume.

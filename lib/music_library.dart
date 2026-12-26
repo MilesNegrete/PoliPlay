@@ -1,3 +1,4 @@
+import 'media_details.dart';
 import 'eink.dart';
 import 'artwork.dart';
 import 'organization.dart';
@@ -310,11 +311,14 @@ class _MusicLibraryState extends State<MusicLibrary> {
           return GestureDetector(
             onLongPressStart: (d) => openMenu(d.globalPosition),
             onSecondaryTapUp: (d) => openMenu(d.globalPosition),
-            child: ArtworkTile(
-              song.path,
-              'music',
-              song.displayName,
-              onTap: play,
+            child: MediaDetails.file(
+              song,
+              child: ArtworkTile(
+                song.path,
+                'music',
+                song.displayName,
+                onTap: play,
+              ),
             ),
           );
         }
@@ -393,6 +397,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                           ],
                         ),
                       ),
+                      MediaDetails.file(song),
                       PopupMenuButton<String>(
                         tooltip: 'Song options',
                         onSelected: handle,

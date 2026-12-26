@@ -1,9 +1,12 @@
+import 'reader_metadata.dart';
 import 'eink.dart';
 import 'device.dart';
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'book_notes.dart';
 import 'linked_quote.dart';
@@ -15,6 +18,39 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'reader_state_store.dart';
 import 'reader_controls.dart';
+import 'stable_viewport.dart';
+
+enum PdfZoom {
+  auto('Auto zoom'),
+  screen('Fit screen'),
+  width('Fit width'),
+  height('Fit height'),
+  actual('100%'),
+  large('150%'),
+  doubleSize('200%');
+
+  const PdfZoom(this.label);
+  final String label;
+
+  double scale(Size view, Size paper) {
+    final w = view.width / paper.width;
+    final h = view.height / paper.height;
+    return switch (this) {
+      auto => view.width < view.height ? w : (w < h ? w : h),
+      screen => w < h ? w : h,
+      width => w,
+      height => h,
+      actual => 1,
+      large => 1.5,
+      doubleSize => 2,
+    };
+  }
+}
+
+({int first, int last}) pdfSpread(int page, int total, {required bool paired}) {
+  final first = paired && page.isEven ? page - 1 : page;
+  return (first: first, last: paired && first < total ? first + 1 : first);
+}
 
 class PdfReaderPage extends StatefulWidget {
   const PdfReaderPage({
@@ -23,15 +59,20 @@ class PdfReaderPage extends StatefulWidget {
     required this.title,
     required this.source,
     this.quote,
+    this.nextTitle,
+    this.onMetadata,
+    this.libraryPath,
   });
   final String path, title, source;
+  final String? libraryPath, nextTitle;
+  final SaveMetadata? onMetadata;
   final LinkedQuote? quote;
   @override
   State<PdfReaderPage> createState() => _PdfReaderPageState();
 }
 
 class _PdfReaderPageState extends State<PdfReaderPage>
-    with NoteControls<PdfReaderPage> {
+    with NoteControls<PdfReaderPage>, NextBookPrompt<PdfReaderPage> {
   bool selecting = false;
   final _marks = <int, List<PdfRect>>{};
 
@@ -139,21 +180,80 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   @override
   void initState() {
     super.initState();
-    loadNotes(
-      sha256
-          .bind(File(widget.path).openRead())
-          .first
-          .then((hash) => 'pdf:$hash'),
-      widget.title,
-    );
+    loadNotes(_pdfIdentity(widget.path), widget.title);
+    controller.addListener(checkBookEnd);
     _open();
+  }
+
+  bool paired = false;
+  late final document = LocalPdf(widget.path);
+  ({int first, int last}) get _spread => pdfSpread(page, total, paired: paired);
+
+  Rect _bounds(int number) {
+    final pages = controller.layout.pageLayouts;
+    final range = pdfSpread(number, pages.length, paired: paired);
+    return pages[range.first - 1].expandToInclude(pages[range.last - 1]);
+  }
+
+  void _toggleLayout() {
+    final target = page;
+    setState(() {
+      paired = !paired;
+      zoom = PdfZoom.auto;
+      viewer = _buildViewer();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _go(target, animate: false);
+    });
+  }
+
+  PdfZoom? zoom = PdfZoom.auto;
+
+  @override
+  void dispose() {
+    controller.removeListener(checkBookEnd);
+    super.dispose();
+  }
+
+  @override
+  String? get nextTitle => widget.nextTitle;
+
+  @override
+  bool get atBookEnd =>
+      total > 0 &&
+      controller.isReady &&
+      controller.visibleRect.bottom >=
+          _bounds(total).bottom - 1 / controller.currentZoom;
+
+  void _go(int number, {bool animate = true}) {
+    if (!controller.isReady) return;
+    final mode = zoom;
+    final duration = animate ? _duration : Duration.zero;
+    if (mode == null && !paired) {
+      controller.goToPage(pageNumber: number, duration: duration);
+      return;
+    }
+    final rect = _bounds(number);
+    final view = controller.viewSize;
+    final scale = (mode?.scale(view, rect.size) ?? controller.currentZoom)
+        .clamp(controller.minScale, controller.maxScale);
+    final center = Offset(
+      rect.center.dx,
+      rect.top + (view.height / scale).clamp(0, rect.height) / 2,
+    );
+    controller.goTo(
+      controller.calcMatrixFor(center, zoom: scale),
+      duration: duration,
+    );
   }
 
   void _turn(int direction) {
     if (!controller.isReady) return;
-    final target = page + direction;
+    final target = direction > 0 ? _spread.last + 1 : _spread.first - 1;
     if (target >= 1 && target <= total) {
-      controller.goToPage(duration: _duration, pageNumber: target);
+      _go(target);
+    } else if (direction > 0 && _spread.last == total) {
+      promptNextBook();
     }
   }
 
@@ -164,85 +264,159 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     final position = entry is Map ? entry['position'] : null;
     final saved = position is Map ? position['page'] : null;
     if (saved is int && saved > 0) page = saved;
-    setState(
-      () => viewer = PdfViewer(
-        LocalPdf(widget.path),
-        controller: controller,
-        initialPageNumber: page,
-        params: PdfViewerParams(
-          backgroundColor: display.enabled ? Colors.white : Colors.grey,
-          pageDropShadow: display.enabled
-              ? null
-              : const PdfViewerParams().pageDropShadow,
-          textSelectionParams: PdfTextSelectionParams(
-            onTextSelectionChange: (s) {
-              final active = s.hasSelectedText && s.isCopyAllowed;
-              if (mounted && selecting != active) {
-                setState(() => selecting = active);
-              }
-            },
-          ),
-          pagePaintCallbacks: [
-            (canvas, rect, page) {
-              final paint = Paint()
-                ..color = display.monochrome
-                    ? const Color(0x50000000)
-                    : const Color(0x70FFC107);
-              for (final box in _marks[page.pageNumber] ?? const <PdfRect>[]) {
-                canvas.drawRect(
-                  box.toRectInDocument(page: page, pageRect: rect),
-                  paint,
-                );
-              }
-            },
-          ],
-          onGeneralTap: (_, c, details) {
-            if (details.type != PdfViewerGeneralTapType.tap ||
-                details.tapOn == PdfViewerPart.selectedText) {
-              return false;
-            }
-            final direction = edgeDirection(
-              details.localPosition.dx,
-              c.viewSize.width,
-            );
-            if (direction == 0) return false;
-            _turn(
-              display.device.has(DeviceOption.leftHanded)
-                  ? -direction
-                  : direction,
-            );
-            return true;
-          },
-          errorBannerBuilder: (_, error, stack, ref) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text('Could not open this PDF.\n$error'),
+    setState(() => viewer = _buildViewer());
+  }
+
+  Widget _buildViewer() => PdfViewer(
+    document,
+    controller: controller,
+    initialPageNumber: page,
+    params: PdfViewerParams(
+      layoutStrategy: paired
+          ? const FacingPagesLayout(coverPage: false)
+          : const SequentialPagesLayout(),
+      sizeDelegateProvider: const PdfViewerSizeDelegateProviderLegacy(
+        useAlternativeFitScaleAsMinScale: false,
+      ),
+      onInteractionUpdate: (details) {
+        if (details.scale != 1) zoom = null;
+      },
+      onViewSizeChanged: (_, old, c) {
+        if (old == null) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && total > 0 && zoom != null) {
+            _go(page, animate: false);
+          }
+        });
+      },
+      backgroundColor: display.enabled ? Colors.white : Colors.grey,
+      pageDropShadow: display.enabled
+          ? null
+          : const PdfViewerParams().pageDropShadow,
+      textSelectionParams: PdfTextSelectionParams(
+        onTextSelectionChange: (s) {
+          final active = s.hasSelectedText && s.isCopyAllowed;
+          if (mounted && selecting != active) {
+            setState(() => selecting = active);
+          }
+        },
+      ),
+      customizeContextMenuItems: (params, items) {
+        final save = widget.onMetadata;
+        final selection = params.textSelectionDelegate;
+        if (save == null || !selection.isCopyAllowed) return;
+        if (selection.hasSelectedText) {
+          items.insert(
+            0,
+            ContextMenuButtonItem(
+              label: 'Add metadata',
+              onPressed: () async {
+                params.dismissContextMenu();
+                final ranges = await selection.getSelectedTextRanges();
+                if (mounted && ranges.isNotEmpty) {
+                  await reviewMetadata(
+                    context,
+                    save,
+                    selection: ranges.map((r) => r.text).join(' '),
+                  );
+                }
+              },
             ),
-          ),
-          onViewerReady: (doc, c) {
-            if (!mounted) return;
-            setState(() {
-              total = doc.pages.length;
-              page = c.pageNumber ?? page;
-            });
-            followInitialQuote();
-          },
-          onPageChanged: (n) {
-            if (!mounted || n == null || !controller.isReady) return;
-            setState(() {
-              page = n;
-              total = controller.pageCount;
-            });
-            if (total > 0) {
-              store.savePosition(keyName, {
-                'page': page,
-              }, progress: page / total);
-            }
-          },
+          );
+        }
+        final hit = controller.getPdfPageHitTestResult(
+          params.anchorA,
+          useDocumentLayoutCoordinates: false,
+        );
+        if (hit == null) return;
+        for (final publisher in [false, true]) {
+          final label = publisher ? 'Publisher page' : 'Title page';
+          items.add(
+            ContextMenuButtonItem(
+              label: 'Use as ${label.toLowerCase()}',
+              onPressed: () async {
+                params.dismissContextMenu();
+                String text = '';
+                try {
+                  text = (await hit.page.loadText())?.fullText ?? '';
+                } catch (_) {
+                  // Unreadable pages still support manual entry.
+                }
+                if (mounted) {
+                  await reviewMetadata(
+                    context,
+                    save,
+                    pageLabel: '$label · ${hit.page.pageNumber}',
+                    suggestions: pageMetadata(text, publisher: publisher),
+                  );
+                }
+              },
+            ),
+          );
+        }
+      },
+      pagePaintCallbacks: [
+        (canvas, rect, page) {
+          final paint = Paint()
+            ..color = display.monochrome
+                ? const Color(0x50000000)
+                : const Color(0x70FFC107);
+          for (final box in _marks[page.pageNumber] ?? const <PdfRect>[]) {
+            canvas.drawRect(
+              box.toRectInDocument(page: page, pageRect: rect),
+              paint,
+            );
+          }
+        },
+      ],
+      onGeneralTap: (_, c, details) {
+        if (details.type != PdfViewerGeneralTapType.tap ||
+            details.tapOn == PdfViewerPart.selectedText) {
+          return false;
+        }
+        final direction = edgeDirection(
+          details.localPosition.dx,
+          c.viewSize.width,
+        );
+        if (direction == 0) return false;
+        _turn(
+          display.device.has(DeviceOption.leftHanded) ? -direction : direction,
+        );
+        return true;
+      },
+      errorBannerBuilder: (_, error, stack, ref) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('Could not open this PDF.\n$error'),
         ),
       ),
-    );
-  }
+      onViewerReady: (doc, c) {
+        if (!mounted) return;
+        setState(() {
+          total = doc.pages.length;
+          page = c.pageNumber ?? page;
+        });
+        if (widget.quote == null) _go(page, animate: false);
+        followInitialQuote();
+        checkBookEnd();
+      },
+      onPageChanged: (n) {
+        if (!mounted || n == null || !controller.isReady) return;
+        setState(() {
+          page = n;
+          total = controller.pageCount;
+        });
+        if (total > 0) {
+          store.savePosition(
+            keyName,
+            {'page': page},
+            progress: _spread.last / total,
+            path: widget.libraryPath ?? widget.source,
+          );
+        }
+      },
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ReaderControls(
@@ -255,17 +429,40 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           notesButton(highlight: selecting ? _highlight : null),
           markdownButton(),
           const ReaderVolumeButton(),
+          PopupMenuButton<PdfZoom>(
+            tooltip: 'PDF zoom',
+            enabled: total > 0,
+            icon: const Icon(Icons.fit_screen),
+            itemBuilder: (_) => [
+              for (final mode in PdfZoom.values)
+                CheckedPopupMenuItem(
+                  value: mode,
+                  checked: zoom == mode,
+                  child: Text(mode.label),
+                ),
+            ],
+            onSelected: (mode) {
+              zoom = mode;
+              _go(page);
+            },
+          ),
           IconButton(
             tooltip: 'Zoom out',
             onPressed: total > 0
-                ? () => controller.zoomDown(duration: _duration)
+                ? () {
+                    zoom = null;
+                    controller.zoomDown(duration: _duration);
+                  }
                 : null,
             icon: const Icon(Icons.zoom_out),
           ),
           IconButton(
             tooltip: 'Zoom in',
             onPressed: total > 0
-                ? () => controller.zoomUp(duration: _duration)
+                ? () {
+                    zoom = null;
+                    controller.zoomUp(duration: _duration);
+                  }
                 : null,
             icon: const Icon(Icons.zoom_in),
           ),
@@ -274,19 +471,23 @@ class _PdfReaderPageState extends State<PdfReaderPage>
       body: withMarkdown(
         Column(
           children: [
-            Expanded(child: viewer ?? const Center(child: DisplayLoading())),
+            Expanded(
+              child: viewer == null
+                  ? const Center(child: DisplayLoading())
+                  : StableViewport(
+                      delay: display.reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 120),
+                      builder: (_, _) => viewer!,
+                    ),
+            ),
             if (total > 0)
               SafeArea(
                 child: Row(
                   children: [
                     IconButton(
-                      tooltip: 'Previous page',
-                      onPressed: page > 1
-                          ? () => controller.goToPage(
-                              duration: _duration,
-                              pageNumber: page - 1,
-                            )
-                          : null,
+                      tooltip: paired ? 'Previous spread' : 'Previous page',
+                      onPressed: _spread.first > 1 ? () => _turn(-1) : null,
                       icon: const Icon(Icons.chevron_left),
                     ),
                     Expanded(
@@ -297,20 +498,31 @@ class _PdfReaderPageState extends State<PdfReaderPage>
                         onChanged: total > 1
                             ? (v) => setState(() => page = v.round())
                             : null,
-                        onChangeEnd: (v) => controller.goToPage(
-                          duration: _duration,
-                          pageNumber: v.round(),
-                        ),
+                        onChangeEnd: (v) => _go(v.round()),
                       ),
                     ),
-                    Text('$page / $total'),
+                    Text(
+                      _spread.first == _spread.last
+                          ? '$page / $total'
+                          : '${_spread.first}–${_spread.last} / $total',
+                    ),
+                    if (total > 1)
+                      IconButton(
+                        tooltip: paired ? 'Single page' : 'Two pages',
+                        icon: Icon(
+                          paired ? Icons.description_outlined : Icons.menu_book,
+                        ),
+                        onPressed: _toggleLayout,
+                      ),
                     IconButton(
-                      tooltip: 'Next page',
-                      onPressed: page < total
-                          ? () => controller.goToPage(
-                              duration: _duration,
-                              pageNumber: page + 1,
-                            )
+                      tooltip: _spread.last == total && widget.nextTitle != null
+                          ? 'Next book'
+                          : paired
+                          ? 'Next spread'
+                          : 'Next page',
+                      onPressed:
+                          _spread.last < total || widget.nextTitle != null
+                          ? () => _turn(1)
                           : null,
                       icon: const Icon(Icons.chevron_right),
                     ),
@@ -322,4 +534,33 @@ class _PdfReaderPageState extends State<PdfReaderPage>
       ),
     ),
   );
+}
+
+Future<String> _pdfIdentity(String path) async {
+  final file = File(path);
+  final stat = await file.stat();
+  try {
+    final root = await getApplicationSupportDirectory();
+    final dir = Directory('${root.path}/poliplay/fingerprints');
+    await dir.create(recursive: true);
+    final key = sha256
+        .convert(
+          utf8.encode(
+            '$path:${stat.size}:${stat.modified.millisecondsSinceEpoch}',
+          ),
+        )
+        .toString();
+    final cached = File('${dir.path}/$key');
+    if (await cached.exists()) {
+      final value = (await cached.readAsString()).trim();
+      if (value.startsWith('pdf:')) return value;
+    }
+    final hash = await sha256.bind(file.openRead()).first;
+    final identity = 'pdf:$hash';
+    await cached.writeAsString(identity, flush: true);
+    return identity;
+  } catch (_) {
+    final hash = await sha256.bind(file.openRead()).first;
+    return 'pdf:$hash';
+  }
 }

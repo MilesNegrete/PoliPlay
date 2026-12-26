@@ -51,6 +51,7 @@ class MarkdownPaneState extends State<MarkdownPane> {
   bool _visible = false;
   bool _dirty = false;
   double _share = .55;
+  double? _dragShare;
   bool _split = false;
   double _offset = 0;
 
@@ -542,11 +543,17 @@ class MarkdownPaneState extends State<MarkdownPane> {
                             width >= 660);
                 _split = split;
                 final available = width - 20;
-                final left = !split || stacked
+                final share = _dragShare ?? _share;
+                final committed = !split || stacked
                     ? hinge?.left ?? width
                     : hinge != null
                     ? hinge.left - 10
                     : (available * _share).clamp(320.0, available - 300);
+                final left = !split || stacked
+                    ? hinge?.left ?? width
+                    : hinge != null
+                    ? hinge.left - 10
+                    : (available * share).clamp(320.0, available - 300);
                 return Stack(
                   fit: StackFit.expand,
                   children: [
@@ -554,7 +561,7 @@ class MarkdownPaneState extends State<MarkdownPane> {
                       left: 0,
                       top: 0,
                       bottom: stacked ? height - seam : 0,
-                      width: left,
+                      width: committed,
                       child: Offstage(
                         offstage: _visible && !split,
                         child: RepaintBoundary(child: widget.reader),
@@ -570,14 +577,21 @@ class MarkdownPaneState extends State<MarkdownPane> {
                           cursor: SystemMouseCursors.resizeColumn,
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
+                            onHorizontalDragStart: (_) =>
+                                setState(() => _dragShare = _share),
                             onHorizontalDragUpdate: (d) => setState(
-                              () => _share =
-                                  ((_share * available + d.delta.dx).clamp(
-                                    320.0,
-                                    available - 300,
-                                  )) /
+                              () => _dragShare =
+                                  (((_dragShare ?? _share) * available +
+                                          d.delta.dx)
+                                      .clamp(320.0, available - 300)) /
                                   available,
                             ),
+                            onHorizontalDragEnd: (_) => setState(() {
+                              _share = _dragShare ?? _share;
+                              _dragShare = null;
+                            }),
+                            onHorizontalDragCancel: () =>
+                                setState(() => _dragShare = null),
                             child: const Center(
                               child: Icon(Icons.drag_indicator, size: 18),
                             ),
@@ -588,7 +602,7 @@ class MarkdownPaneState extends State<MarkdownPane> {
                       Positioned(
                         key: const ValueKey('markdown'),
                         left: split && !stacked
-                            ? (hinge?.right ?? (left + 10)) + 10
+                            ? (hinge?.right ?? (committed + 10)) + 10
                             : 0,
                         right: 0,
                         top: stacked ? lower : 0,

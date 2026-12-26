@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -16,7 +17,7 @@ import java.util.concurrent.Executors
 
 internal class AndroidLibrary(private val activity: Activity) {
     private val resolver = activity.contentResolver
-    private val images = Executors.newSingleThreadExecutor()
+    private val images = Executors.newFixedThreadPool(3)
     private val worker = Executors.newSingleThreadExecutor()
     private var pickerResult: MethodChannel.Result? = null
     private var reconnectUri: String? = null
@@ -51,6 +52,18 @@ internal class AndroidLibrary(private val activity: Activity) {
             }
             "listFiles" -> background(result) {
                 listFiles(Uri.parse(requireNotNull(call.argument<String>("uri"))))
+            }
+            "fileSize" -> background(result) {
+                val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
+                resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L
+                } ?: 0
+            }
+            "thumbnail" -> background(result, images) {
+                thumbnail(
+                    Uri.parse(requireNotNull(call.argument<String>("uri"))),
+                    call.argument<Int>("max") ?: 480,
+                )
             }
             "artwork" -> background(result, images) {
                 val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
@@ -177,7 +190,8 @@ internal class AndroidLibrary(private val activity: Activity) {
         val folders = mutableMapOf(root to root)
         pending.add(root)
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
-            Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS)
+            Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE,
+            Document.COLUMN_LAST_MODIFIED)
         while (pending.isNotEmpty()) {
             val parent = pending.removeLast()
             if (!visited.add(parent)) continue
@@ -201,12 +215,40 @@ internal class AndroidLibrary(private val activity: Activity) {
                             ?: id.substringAfterLast('/').substringAfterLast(':')
                         files.add(mapOf("uri" to document.toString(), "name" to name,
                             "folder" to (if ('/' in parent) parent else folders.getValue(parent)),
-                            "mimeType" to mimeType.orEmpty()))
+                            "mimeType" to mimeType.orEmpty(),
+                            "size" to (if (it.isNull(4)) "0" else it.getLong(4).toString()),
+                            "modified" to (if (it.isNull(5)) "0" else it.getLong(5).toString())))
                     }
                 }
             }
         }
         return files
+    }
+
+    private fun thumbnail(uri: Uri, maxSize: Int): ByteArray {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        val longest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = Integer.highestOneBit((longest / maxSize).coerceAtLeast(1))
+        }
+        val bitmap = resolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, options)
+        } ?: return byteArrayOf()
+        val scale = maxSize.toFloat() / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)
+        val scaled = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true,
+            ).also { if (it != bitmap) bitmap.recycle() }
+        } else bitmap
+        return java.io.ByteArrayOutputStream().use {
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it)
+            scaled.recycle()
+            it.toByteArray()
+        }
     }
 
     private fun localFile(document: Uri, temporary: Boolean): String {

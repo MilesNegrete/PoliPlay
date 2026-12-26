@@ -1,3 +1,6 @@
+import 'isbn_lookup.dart';
+import 'reader_metadata.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -40,6 +43,68 @@ class Organization {
     save();
   }
 
+  static const videoSorts = [
+    'Title',
+    'Title (Z–A)',
+    'Series',
+    'Folder',
+    'Format',
+  ];
+  String videoSort = 'Title';
+  String videoSeries(LibraryMediaFile f) =>
+      data['video:${f.path}']?['Series'] ?? '';
+
+  String videoLabel(LibraryMediaFile f) {
+    final fields = data['video:${f.path}'];
+    return [
+      if ((fields?['Season'] ?? '').isNotEmpty) 'S${fields!['Season']}',
+      if ((fields?['Episode'] ?? '').isNotEmpty) 'E${fields!['Episode']}',
+      f.displayName,
+    ].join(' ');
+  }
+
+  Map<String, List<LibraryMediaFile>> videoGroups(
+    Iterable<LibraryMediaFile> files,
+  ) {
+    final groups = <String, List<LibraryMediaFile>>{};
+    final series = videoSort == 'Series';
+    for (final f in files) {
+      (groups[series ? videoSeries(f) : ''] ??= []).add(f);
+    }
+    int compareText(String a, String b) =>
+        a.toLowerCase().compareTo(b.toLowerCase());
+    int number(LibraryMediaFile f, String field) =>
+        int.tryParse(data['video:${f.path}']?[field] ?? '') ?? 0x7fffffff;
+    for (final group in groups.values) {
+      group.sort((a, b) {
+        if (series && videoSeries(a).isNotEmpty) {
+          for (final field in ['Season', 'Episode']) {
+            final order = number(a, field).compareTo(number(b, field));
+            if (order != 0) return order;
+          }
+        }
+        final order = switch (videoSort) {
+          'Folder' => compareText(a.folder ?? '', b.folder ?? ''),
+          'Format' => compareText(
+            a.name.split('.').last,
+            b.name.split('.').last,
+          ),
+          _ => 0,
+        };
+        if (order != 0) return order;
+        final title = compareText(a.displayName, b.displayName);
+        if (title == 0) return a.path.compareTo(b.path);
+        return videoSort == 'Title (Z–A)' ? -title : title;
+      });
+    }
+    final names = groups.keys.where((name) => name.isNotEmpty).toList()
+      ..sort(compareText);
+    return {
+      for (final name in names) name: groups[name]!,
+      if (groups.containsKey('')) '': groups['']!,
+    };
+  }
+
   String sort = 'Title';
   bool get bySeries => sort == 'Series';
   int compareBooks(EpubBook a, EpubBook b) {
@@ -76,6 +141,7 @@ class Organization {
       List<String>.from(json['hiddenSections'] ?? const []),
     );
     artworkViews.addAll(List<String>.from(json['artworkViews'] ?? const []));
+    if (videoSorts.contains(json['videoSort'])) videoSort = json['videoSort'];
     sort = sorts.contains(json['sort'])
         ? json['sort']
         : json['bySeries'] == true
@@ -94,6 +160,7 @@ class Organization {
       'items': data,
       'quotePaths': quotePaths,
       'sort': sort,
+      'videoSort': videoSort,
       'setupDismissed': setupDismissed,
       'hiddenSections': hiddenSections.toList(),
       'artworkViews': artworkViews.toList(),
@@ -121,6 +188,7 @@ class Organization {
         'items': next,
         'quotePaths': quotePaths,
         'sort': sort,
+        'videoSort': videoSort,
         'setupDismissed': setupDismissed,
         'hiddenSections': hiddenSections.toList(),
         'artworkViews': artworkViews.toList(),
@@ -167,12 +235,12 @@ class Organization {
     final fields = m['fields'] == null
         ? {...b.fields}
         : Map<String, String>.from(jsonDecode(m['fields']!));
-    for (final key in ['Title', 'Author', 'Series']) {
+    for (final key in bookFields.keys) {
       if (m[key] == null) continue;
       if (m[key] == '') {
-        fields.remove(key.toLowerCase());
+        fields.remove(bookFields[key]);
       } else {
-        fields[key.toLowerCase()] = m[key]!;
+        fields[bookFields[key]!] = m[key]!;
       }
     }
     return EpubBook(
@@ -182,6 +250,8 @@ class Organization {
       format: b.format,
       wordCount: b.wordCount,
       fields: fields,
+      size: b.size,
+      modified: b.modified,
     );
   }
 
@@ -212,13 +282,89 @@ class Organization {
     save();
   }
 
-  void move(List<EpubBook> members, int index, int delta) {
+  void move(List<EpubBook> members, int from, int to) {
+    if (from == to) return;
     final reordered = [...members];
-    reordered.insert(index + delta, reordered.removeAt(index));
+    reordered.insert(to, reordered.removeAt(from));
     for (final (i, b) in reordered.indexed) {
       (data['books:${b.path}'] ??= {})['order'] = '${i + 1}';
     }
     save();
+  }
+
+  Future<void> editSeries(
+    BuildContext context,
+    List<EpubBook> books,
+    String series,
+  ) async {
+    final members = [
+      for (final book in books)
+        if (book.fields['series'] == series) book,
+    ];
+    if (members.isEmpty) return;
+    String shared(String Function(EpubBook book) read) {
+      final values = {for (final book in members) read(book)};
+      return values.length == 1 ? values.single : '';
+    }
+
+    final initial = {
+      'Series': series,
+      'Author': shared((book) => book.author ?? ''),
+      'Shelf': shared((book) => data['books:${book.path}']?['Shelf'] ?? ''),
+    };
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _Editor(
+        initial,
+        choices('books', 'Shelf'),
+        books,
+        title: 'Edit Series Metadata',
+      ),
+    );
+    if (result == null) return;
+    final next = result['Series']!;
+    if (next != series) {
+      if (next.isEmpty) {
+        for (final book in members) {
+          final fields = data['books:${book.path}'] ??= {};
+          fields['Series'] = '';
+          fields.remove('order');
+        }
+      } else if (books.any((book) => book.fields['series'] == next)) {
+        assign(books, {for (final book in members) book.path}, next);
+      } else {
+        for (final book in members) {
+          (data['books:${book.path}'] ??= {})['Series'] = next;
+        }
+      }
+    }
+    if (result['Author'] != initial['Author']) {
+      for (final book in members) {
+        (data['books:${book.path}'] ??= {})['Author'] = result['Author']!;
+      }
+    }
+    if (result['Shelf'] != initial['Shelf']) {
+      for (final book in members) {
+        (data['books:${book.path}'] ??= {})['Shelf'] = result['Shelf']!;
+      }
+    }
+    save();
+  }
+
+  void updateBook(
+    EpubBook current,
+    List<EpubBook> books,
+    Map<String, String> changes,
+  ) {
+    final m = data['books:${current.path}'] ??= {};
+    m.addAll(changes);
+    final series = changes['Series'];
+    if (series != null && series != current.fields['series']) {
+      m.remove('order');
+      assign(books, {current.path}, series);
+    } else {
+      save();
+    }
   }
 
   Future<void> edit(
@@ -229,17 +375,38 @@ class Organization {
     List<EpubBook> books = const [],
   }) async {
     final key = '$kind:$path';
-    final values = {...initial, 'Shelf': data[key]?['Shelf'] ?? ''};
+    final values = {
+      ...initial,
+      if (kind == 'books')
+        for (final entry in bookFields.entries)
+          if (!initial.containsKey(entry.key))
+            entry.key:
+                data[key]?[entry.key] ??
+                books
+                    .where((b) => b.path == path)
+                    .firstOrNull
+                    ?.fields[entry.value] ??
+                '',
+      if (kind == 'video')
+        for (final field in ['Series', 'Season', 'Episode'])
+          field: data[key]?[field] ?? '',
+      'Shelf': data[key]?['Shelf'] ?? '',
+    };
     final result = await showDialog<Map<String, String>>(
       context: context,
-      builder: (_) => _Editor(values, choices(kind, 'Shelf'), books),
+      builder: (_) => _Editor(
+        values,
+        choices(kind, 'Shelf'),
+        books,
+        seriesNames: kind == 'video' ? choices(kind, 'Series') : const [],
+      ),
     );
     if (result == null) return;
     final m = data[key] ??= {};
     for (final e in result.entries) {
       if (e.value != values[e.key]) m[e.key] = e.value;
     }
-    if (result['Series'] != values['Series']) {
+    if (kind == 'books' && result['Series'] != values['Series']) {
       m.remove('order');
       if (result['Series']!.isNotEmpty) {
         assign(books, {path}, result['Series']!);
@@ -258,15 +425,21 @@ class Organization {
   }) async {
     final result = await showDialog<Map<String, String>>(
       context: context,
-      builder: (_) => _Editor({field: ''}, choices(kind, 'Shelf'), books),
+      builder: (_) => _Editor(
+        {field: ''},
+        choices(kind, 'Shelf'),
+        books,
+        seriesNames: kind == 'video' ? choices(kind, 'Series') : const [],
+      ),
     );
     if (result == null) return false;
-    if (field == 'Series') {
+    if (field == 'Series' && kind == 'books') {
       assign(books, paths, result[field]!);
     } else {
       for (final path in paths) {
-        (data['$kind:$path'] ??= {})['Shelf'] = result[field]!;
+        (data['$kind:$path'] ??= {})[field] = result[field]!;
       }
+      if (kind == 'video' && field == 'Series') videoSort = 'Series';
       save();
     }
     return true;
@@ -274,10 +447,18 @@ class Organization {
 }
 
 class _Editor extends StatefulWidget {
-  const _Editor(this.values, this.shelves, this.books);
+  const _Editor(
+    this.values,
+    this.shelves,
+    this.books, {
+    this.title,
+    this.seriesNames = const [],
+  });
+  final List<String> seriesNames;
   final Map<String, String> values;
   final List<String> shelves;
   final List<EpubBook> books;
+  final String? title;
 
   @override
   State<_Editor> createState() => _EditorState();
@@ -299,23 +480,37 @@ class _EditorState extends State<_Editor> {
   Widget build(BuildContext context) {
     final batch = fields.length == 1;
     final series = {
+      ...widget.seriesNames,
       for (final b in widget.books)
         if (b.fields['series'] != null) b.fields['series']!,
     }.toList()..sort();
+    bool invalidNumber(String field) {
+      final text = fields[field]?.text.trim() ?? '';
+      return text.isNotEmpty && (int.tryParse(text, radix: 10) ?? -1) < 0;
+    }
+
     return AlertDialog(
-      title: Text(batch ? 'Add to ${fields.keys.single}' : 'Edit Metadata'),
+      title: Text(
+        widget.title ??
+            (batch ? 'Add to ${fields.keys.single}' : 'Edit Metadata'),
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final e in fields.entries)
+              for (final e in fields.entries) ...[
                 TextField(
                   controller: e.value,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText: e.key,
+                    errorText:
+                        (e.key == 'Season' || e.key == 'Episode') &&
+                            invalidNumber(e.key)
+                        ? 'Enter a whole number of 0 or more'
+                        : null,
                     hintText: e.key == 'Shelf' ? 'Enter a shelf name' : null,
                     suffixIcon:
                         (e.key == 'Shelf'
@@ -337,6 +532,16 @@ class _EditorState extends State<_Editor> {
                           ),
                   ),
                 ),
+                if (e.key == 'ISBN')
+                  IsbnLookup(
+                    input: e.value.text,
+                    apply: (data) => setState(() {
+                      for (final entry in data.entries) {
+                        fields[entry.key]?.text = entry.value;
+                      }
+                    }),
+                  ),
+              ],
             ],
           ),
         ),
@@ -348,7 +553,11 @@ class _EditorState extends State<_Editor> {
         ),
         FilledButton(
           onPressed:
-              (fields['Title'] ?? fields.values.first).text.trim().isEmpty
+              (fields['Title'] != null &&
+                      fields['Title']!.text.trim().isEmpty) ||
+                  invalidNumber('Season') ||
+                  invalidNumber('Episode') ||
+                  (batch && fields.values.first.text.trim().isEmpty)
               ? null
               : () => Navigator.pop(
                   context,
@@ -367,33 +576,82 @@ class MediaMenu extends StatelessWidget {
     this.select,
     required this.child,
     required this.edit,
+    this.actions,
   });
   final Widget child;
   final VoidCallback? select;
   final VoidCallback edit;
+  final List<(String, VoidCallback)>? actions;
   @override
   Widget build(BuildContext context) {
     Future<void> open(Offset point) async {
       final overlay =
           Overlay.of(context).context.findRenderObject()! as RenderBox;
-      final action = await showMenu<bool>(
+      final items = actions ?? [('Edit Metadata', edit)];
+      final action = await showMenu<int>(
         context: context,
         position: RelativeRect.fromRect(
           overlay.globalToLocal(point) & Size.zero,
           Offset.zero & overlay.size,
         ),
-        items: const [PopupMenuItem(value: true, child: Text('Edit Metadata'))],
+        items: [
+          for (final (i, item) in items.indexed)
+            PopupMenuItem(value: i, child: Text(item.$1)),
+        ],
       );
-      if (action == true && context.mounted) edit();
+      if (action != null && context.mounted) items[action].$2();
     }
 
     return GestureDetector(
       onSecondaryTapUp: (d) => open(d.globalPosition),
-      onLongPressStart: (d) =>
-          select == null ? open(d.globalPosition) : select!(),
+      onLongPressStart: (d) => actions != null || select == null
+          ? open(d.globalPosition)
+          : select!(),
       child: child,
     );
   }
+}
+
+EpubBook? nextSeriesBook(
+  EpubBook current,
+  Iterable<EpubBook> books,
+  Organization org,
+) {
+  final series = current.fields['series'];
+  if (series == null || series.trim().isEmpty) return null;
+  final members = books.where((b) => b.fields['series'] == series).toList()
+    ..sort(org.compare);
+  final i = members.indexWhere((b) => b.path == current.path);
+  return i < 0 || i + 1 >= members.length ? null : members[i + 1];
+}
+
+List<List<EpubBook>> seriesGroups(List<EpubBook> visible, Organization org) {
+  if (!org.bySeries) {
+    return [
+      for (final book in visible) [book],
+    ];
+  }
+  final groups = <List<EpubBook>>[];
+  for (final book in visible) {
+    final series = book.fields['series'];
+    if (series == null || series.isEmpty) {
+      groups.add([book]);
+    } else if (groups.isNotEmpty &&
+        groups.last.first.fields['series'] == series) {
+      groups.last.add(book);
+    } else {
+      groups.add([book]);
+    }
+  }
+  return groups;
+}
+
+EpubBook seriesCover(List<EpubBook> members, Map<String, double> progress) {
+  var current = members.first;
+  for (final book in members) {
+    if ((progress[book.path] ?? 0) > 0) current = book;
+  }
+  return current;
 }
 
 Map<String, String> mediaFields(LibraryMediaFile file) => {

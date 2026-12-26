@@ -1,32 +1,26 @@
 import 'eink.dart';
 import 'device.dart';
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:xml/xml.dart';
 
 import 'android_library.dart';
 import 'media_scanner.dart';
+import 'zip_range.dart';
 
 Uint8List? epubCover(String path) {
   final input = InputFileStream(path);
   try {
     final archive = ZipDecoder().decodeStream(input);
-    final images = archive.files
-        .where(
-          (f) =>
-              f.size < 12000000 &&
-              RegExp(
-                r'\.(png|jpe?g|webp)$',
-                caseSensitive: false,
-              ).hasMatch(f.name),
-        )
-        .toList();
     for (final opf in archive.files.where(
       (f) => f.name.endsWith('.opf') && f.size < 2000000,
     )) {
@@ -45,19 +39,71 @@ Uint8List? epubCover(String path) {
               .resolve(item.getAttribute('href') ?? '')
               .pathSegments
               .join('/');
-          for (final image in images) {
-            if (image.name == name) return image.content;
-          }
+          final image = archive.findFile(name);
+          if (image != null && image.size < 12000000) return image.content;
         }
       }
     }
-    return images
-        .where((f) => f.name.toLowerCase().contains('cover'))
+    return archive.files
+        .where(
+          (f) =>
+              f.size < 12000000 &&
+              f.name.toLowerCase().contains('cover') &&
+              RegExp(
+                r'\.(png|jpe?g|webp)$',
+                caseSensitive: false,
+              ).hasMatch(f.name),
+        )
         .firstOrNull
         ?.content;
   } finally {
     input.closeSync();
   }
+}
+
+Future<Uint8List?> epubCoverFromUri(String uri) async {
+  final size = await AndroidLibrary.fileSize(uri);
+  Future<Map<String, Uint8List>> read(bool Function(String name) want) =>
+      zipReadFiles(
+        (offset, length) => AndroidLibrary.readRange(uri, offset, length),
+        size,
+        want,
+      );
+  final meta = await read(
+    (name) =>
+        name == 'META-INF/container.xml' || name.toLowerCase().endsWith('.opf'),
+  );
+  String? coverName;
+  for (final entry in meta.entries.where((e) => e.key.endsWith('.opf'))) {
+    final doc = XmlDocument.parse(utf8.decode(entry.value));
+    final id =
+        doc
+            .findAllElements('meta')
+            .where((m) => m.getAttribute('name') == 'cover')
+            .firstOrNull
+            ?.getAttribute('content') ??
+        'cover';
+    for (final item in doc.findAllElements('item')) {
+      if (item.getAttribute('id') == id ||
+          item.getAttribute('properties')?.contains('cover-image') == true) {
+        coverName = Uri(path: entry.key)
+            .resolve(item.getAttribute('href') ?? '')
+            .pathSegments
+            .join('/');
+        break;
+      }
+    }
+  }
+  if (coverName != null) {
+    final image = (await read((name) => name == coverName))[coverName];
+    if (image != null && image.length < 12000000) return image;
+  }
+  final images = await read(
+    (name) =>
+        name.toLowerCase().contains('cover') &&
+        RegExp(r'\.(png|jpe?g|webp)$', caseSensitive: false).hasMatch(name),
+  );
+  return images.values.firstOrNull;
 }
 
 // EXTH 201 gives the cover offset relative to the first image record.
@@ -105,28 +151,77 @@ class Artwork extends StatelessWidget {
   final String? placeholder;
   static final _cache = <String, Future<Uint8List?>>{};
   static void clearCache() => _cache.clear();
-  static Future<void> _pending = Future.value();
+  static int _active = 0;
+  static final _waiters = <Completer<void>>[];
+
+  static Future<void> _acquire() async {
+    final limit = display.device.has(DeviceOption.lowMemory) ? 2 : 4;
+    if (_active < limit) {
+      _active++;
+      return;
+    }
+    final waiter = Completer<void>();
+    _waiters.add(waiter);
+    await waiter.future;
+  }
+
+  static void _release() {
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0).complete();
+    } else if (_active > 0) {
+      _active--;
+    }
+  }
+
+  Future<File?> _cacheFile() async {
+    try {
+      final root = await getApplicationSupportDirectory();
+      final dir = Directory('${root.path}/poliplay/thumbs');
+      await dir.create(recursive: true);
+      var stamp = path;
+      if (!AndroidLibrary.isContentUri(path)) {
+        final stat = await File(path).stat();
+        stamp = '$path:${stat.size}:${stat.modified.millisecondsSinceEpoch}';
+      }
+      final key = sha256.convert(utf8.encode('$kind:$stamp')).toString();
+      return File('${dir.path}/$key');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Uint8List?> _load() async {
     try {
-      if (kind == 'epub' || kind == 'mobi') {
+      final cached = await _cacheFile();
+      if (cached != null && await cached.exists()) {
+        final bytes = await cached.readAsBytes();
+        if (bytes.isNotEmpty) return bytes;
+      }
+      Uint8List? bytes;
+      if (kind == 'epub' && AndroidLibrary.isContentUri(path)) {
+        bytes = await epubCoverFromUri(path);
+      } else if (kind == 'epub' || kind == 'mobi') {
         final local = await AndroidLibrary.localFile(path);
-        return await compute(kind == 'epub' ? epubCover : mobiCover, local);
-      }
-      if (Platform.isAndroid) {
-        return await const MethodChannel('poliplay/android_library')
+        bytes = await compute(kind == 'epub' ? epubCover : mobiCover, local);
+      } else if (Platform.isAndroid) {
+        bytes = await const MethodChannel('poliplay/android_library')
             .invokeMethod<Uint8List>('artwork', {'uri': path, 'kind': kind});
-      }
-      if (Platform.isMacOS || Platform.isWindows) {
+      } else if (Platform.isMacOS || Platform.isWindows) {
         final data = await playbackChannel.invokeMapMethod<String, dynamic>(
           'artwork',
           {'path': path, 'kind': kind},
         );
-        return data?['bytes'] as Uint8List?;
+        bytes = data?['bytes'] as Uint8List?;
       }
+      if (cached != null && bytes != null && bytes.isNotEmpty) {
+        unawaited(
+          cached.writeAsBytes(bytes, flush: false).catchError((_) => cached),
+        );
+      }
+      return bytes;
     } catch (_) {
       return null;
     }
-    return null;
   }
 
   Future<Uint8List?> get image {
@@ -136,10 +231,13 @@ class Artwork extends StatelessWidget {
         !_cache.containsKey(key)) {
       _cache.remove(_cache.keys.first);
     }
-    return _cache.putIfAbsent(key, () {
-      final result = _pending.then((_) => _load());
-      _pending = result.then((_) {});
-      return result;
+    return _cache.putIfAbsent(key, () async {
+      await _acquire();
+      try {
+        return await _load();
+      } finally {
+        _release();
+      }
     });
   }
 
@@ -256,6 +354,109 @@ SliverGridDelegate artworkLayout(String kind) =>
       mainAxisSpacing: 12,
       crossAxisSpacing: 12,
     );
+
+class StackedArtworkTile extends StatelessWidget {
+  const StackedArtworkTile({
+    super.key,
+    required this.covers,
+    required this.label,
+    required this.onTap,
+    this.selected,
+    this.count,
+  });
+  final List<(String path, String kind, String label)> covers;
+  final String label;
+  final VoidCallback onTap;
+  final bool? selected;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = covers.length <= 3
+        ? covers
+        : covers.sublist(covers.length - 3);
+    final layers = shown.length;
+    return Semantics(
+      label: label,
+      button: true,
+      selected: selected,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        triggerMode: TooltipTriggerMode.manual,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              for (var i = layers - 1; i >= 0; i--)
+                Positioned(
+                  left: (layers - 1 - i) * 5.0,
+                  top: (layers - 1 - i) * 5.0,
+                  right: i * 5.0,
+                  bottom: i * 5.0,
+                  child: LayoutBuilder(
+                    builder: (_, box) {
+                      final cover = shown[i];
+                      return Artwork(
+                        cover.$1,
+                        cover.$2,
+                        size: box.maxWidth,
+                        placeholder: cover.$3,
+                      );
+                    },
+                  ),
+                ),
+              if (count != null && count! > 1)
+                Positioned(
+                  left: 6,
+                  bottom: 6,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.62),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        '$count',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (selected != null)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: CircleAvatar(
+                    radius: 13,
+                    backgroundColor: selected!
+                        ? const Color(0xff38522a)
+                        : Colors.white,
+                    child: Icon(
+                      selected! ? Icons.check : Icons.circle_outlined,
+                      color: selected! ? Colors.white : Colors.black54,
+                      size: 19,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class ArtworkTile extends StatelessWidget {
   const ArtworkTile(

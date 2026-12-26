@@ -1,10 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'android_library.dart';
 import 'book_metadata.dart';
 import 'media_scanner.dart';
+import 'work_pool.dart';
+import 'zip_range.dart';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:xml/xml.dart';
 
 class EpubBook {
@@ -15,6 +19,8 @@ class EpubBook {
     this.format = "epub",
     this.fields = const {},
     this.wordCount = 0,
+    this.size = 0,
+    this.modified = 0,
   });
 
   final String path;
@@ -23,6 +29,34 @@ class EpubBook {
   final int wordCount;
   final String format;
   final Map<String, String> fields;
+  final int size;
+  final int modified;
+
+  bool sameFile(int size, int modified) =>
+      size > 0 &&
+      modified > 0 &&
+      this.size == size &&
+      this.modified == modified;
+
+  EpubBook copyWith({
+    String? path,
+    String? title,
+    String? author,
+    String? format,
+    Map<String, String>? fields,
+    int? wordCount,
+    int? size,
+    int? modified,
+  }) => EpubBook(
+    path: path ?? this.path,
+    title: title ?? this.title,
+    author: author ?? this.author,
+    format: format ?? this.format,
+    fields: fields ?? this.fields,
+    wordCount: wordCount ?? this.wordCount,
+    size: size ?? this.size,
+    modified: modified ?? this.modified,
+  );
 }
 
 class EpubScanner {
@@ -54,10 +88,20 @@ class EpubScanner {
     String? source,
     String? title,
     String? format,
+    int size = 0,
+    int modified = 0,
+    bool countWords = false,
   }) async {
     final kind = format ?? formatOf(path) ?? 'epub';
     if (kind == 'epub') {
-      return _readBook(File(path), source: source, title: title);
+      return _readBook(
+        path,
+        source: source,
+        title: title,
+        size: size,
+        modified: modified,
+        countWords: countWords,
+      );
     }
     final fallback =
         title ??
@@ -67,7 +111,7 @@ class EpubScanner {
             .replaceFirst(RegExp(r'\.[^.]+$'), '');
     Map<String, String> fields = {};
     try {
-      fields = await readFields(File(path), kind);
+      fields = await _readOtherFields(path, kind);
     } catch (_) {
       /* Keep filename for unreadable metadata. */
     }
@@ -77,10 +121,27 @@ class EpubScanner {
       author: fields['author'],
       format: kind,
       fields: fields,
+      size: size,
+      modified: modified,
     );
   }
 
-  Future<List<EpubBook>> scan(String folderPath) async {
+  Future<int> countWords(String path) async {
+    try {
+      if (AndroidLibrary.isContentUri(path)) {
+        final local = await AndroidLibrary.localFile(path);
+        return _countWordsFromFile(local);
+      }
+      return _countWordsFromFile(path);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<List<EpubBook>> scan(
+    String folderPath, {
+    Map<String, EpubBook> previous = const {},
+  }) async {
     final folder = Directory(folderPath);
     if (!await folder.exists()) {
       throw FileSystemException(
@@ -89,7 +150,7 @@ class EpubScanner {
       );
     }
 
-    final epubFiles = <File>[];
+    final files = <({String path, int size, int modified})>[];
     await for (final entity in folder.list(
       recursive: true,
       followLinks: false,
@@ -97,61 +158,166 @@ class EpubScanner {
       if (entity is File &&
           !isIgnoredLibrarySidecar(entity.path) &&
           formatOf(entity.path) != null) {
-        epubFiles.add(entity);
+        final stat = await entity.stat();
+        files.add((
+          path: entity.path,
+          size: stat.size,
+          modified: stat.modified.millisecondsSinceEpoch,
+        ));
       }
     }
 
-    epubFiles.sort(
-      (a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()),
-    );
-    final books = <EpubBook>[];
-    for (final file in epubFiles) {
-      books.add(await readBook(file.path));
-    }
-    return books;
+    files.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
+    return mapLimit(files, 4, (file) async {
+      final cached = previous[file.path];
+      if (cached != null && cached.sameFile(file.size, file.modified)) {
+        return cached;
+      }
+      return readBook(file.path, size: file.size, modified: file.modified);
+    });
   }
 
-  Future<EpubBook> _readBook(File file, {String? source, String? title}) async {
-    final path = source ?? file.path;
-    final fallbackTitle = title ?? _fileTitle(file.path);
+  Future<EpubBook> _readBook(
+    String path, {
+    String? source,
+    String? title,
+    int size = 0,
+    int modified = 0,
+    bool countWords = false,
+  }) async {
+    final bookPath = source ?? path;
+    final fallbackTitle = title ?? _fileTitle(path);
     try {
-      final contents = await file.readAsBytes();
-      final archive = ZipDecoder().decodeBytes(contents);
-      final containerEntry = archive.findFile('META-INF/container.xml');
-      if (containerEntry == null) {
-        return EpubBook(path: path, title: fallbackTitle);
+      final parts = await _epubParts(path, countWords: countWords);
+      if (parts == null) {
+        return EpubBook(
+          path: bookPath,
+          title: fallbackTitle,
+          size: size,
+          modified: modified,
+        );
       }
+      const dcNamespace = 'http://purl.org/dc/elements/1.1/';
+      final metadataTitle =
+          _metadataValue(parts.package, 'title', dcNamespace) ?? fallbackTitle;
+      final author = _metadataValue(parts.package, 'creator', dcNamespace);
+      return EpubBook(
+        path: bookPath,
+        title: metadataTitle,
+        author: author,
+        fields: packageFields(parts.package),
+        wordCount: parts.wordCount,
+        size: size,
+        modified: modified,
+      );
+    } catch (_) {
+      // Keep a discovered EPUB in the library even if its metadata is damaged.
+      return EpubBook(
+        path: bookPath,
+        title: fallbackTitle,
+        size: size,
+        modified: modified,
+      );
+    }
+  }
 
+  Future<({XmlDocument package, int wordCount})?> _epubParts(
+    String path, {
+    required bool countWords,
+  }) async {
+    if (AndroidLibrary.isContentUri(path)) {
+      try {
+        final size = await AndroidLibrary.fileSize(path);
+        final files = await zipReadFiles(
+          (offset, length) => AndroidLibrary.readRange(path, offset, length),
+          size,
+          (name) =>
+              name == 'META-INF/container.xml' ||
+              name.toLowerCase().endsWith('.opf') ||
+              (countWords && _isChapter(name)),
+        );
+        final parts = _partsFromZipMap(files, countWords: countWords);
+        if (parts != null) return parts;
+      } catch (_) {}
+      final local = await AndroidLibrary.localFile(path, temporary: true);
+      try {
+        return await _epubParts(local, countWords: countWords);
+      } finally {
+        try {
+          await File(local).delete();
+        } on FileSystemException {
+          // Android can evict temporary files from the app cache.
+        }
+      }
+    }
+
+    final input = InputFileStream(path);
+    try {
+      final archive = ZipDecoder().decodeStream(input);
+      final containerEntry = archive.findFile('META-INF/container.xml');
+      if (containerEntry == null) return null;
       final container = XmlDocument.parse(utf8.decode(containerEntry.content));
       final rootfiles = container.findAllElements('rootfile');
-      if (rootfiles.isEmpty) {
-        return EpubBook(path: path, title: fallbackTitle);
-      }
-
+      if (rootfiles.isEmpty) return null;
       final packagePath = rootfiles.first.getAttribute('full-path');
       final packageEntry = packagePath == null
           ? null
           : archive.findFile(packagePath);
-      if (packageEntry == null) {
-        return EpubBook(path: path, title: fallbackTitle);
-      }
-
-      final package = XmlDocument.parse(utf8.decode(packageEntry.content));
-      const dcNamespace = 'http://purl.org/dc/elements/1.1/';
-      final metadataTitle =
-          _metadataValue(package, 'title', dcNamespace) ?? fallbackTitle;
-      final author = _metadataValue(package, 'creator', dcNamespace);
-      return EpubBook(
-        path: path,
-        title: metadataTitle,
-        author: author,
-        fields: packageFields(package),
-        wordCount: _countWords(archive),
+      if (packageEntry == null) return null;
+      return (
+        package: XmlDocument.parse(utf8.decode(packageEntry.content)),
+        wordCount: countWords ? _countWords(archive) : 0,
       );
-    } catch (_) {
-      // Keep a discovered EPUB in the library even if its metadata is damaged.
-      return EpubBook(path: path, title: fallbackTitle);
+    } finally {
+      input.closeSync();
     }
+  }
+
+  ({XmlDocument package, int wordCount})? _partsFromZipMap(
+    Map<String, Uint8List> files, {
+    required bool countWords,
+  }) {
+    final containerBytes = files['META-INF/container.xml'];
+    if (containerBytes == null) return null;
+    final container = XmlDocument.parse(utf8.decode(containerBytes));
+    final rootfiles = container.findAllElements('rootfile');
+    if (rootfiles.isEmpty) return null;
+    final packagePath = rootfiles.first.getAttribute('full-path');
+    final packageBytes = packagePath == null ? null : files[packagePath];
+    if (packageBytes == null) return null;
+    var words = 0;
+    if (countWords) {
+      for (final entry in files.entries) {
+        if (_isChapter(entry.key)) words += _countChapter(entry.value);
+      }
+    }
+    return (
+      package: XmlDocument.parse(utf8.decode(packageBytes)),
+      wordCount: words,
+    );
+  }
+
+  Future<Map<String, String>> _readOtherFields(String path, String kind) async {
+    if (!AndroidLibrary.isContentUri(path)) {
+      return readFields(File(path), kind);
+    }
+    const limit = 1024 * 1024;
+    final size = await AndroidLibrary.fileSize(path);
+    final head = await AndroidLibrary.readRange(
+      path,
+      0,
+      size < limit ? size : limit,
+    );
+    if (kind == 'mobi' || size <= limit) {
+      return fieldsFromBytes(kind, head);
+    }
+    final tailOffset = size > 2 * limit ? size - limit : limit;
+    final tail = await AndroidLibrary.readRange(
+      path,
+      tailOffset,
+      size - tailOffset,
+    );
+    return fieldsFromBytes(kind, head, tail);
   }
 
   String? _metadataValue(XmlDocument document, String name, String namespace) {
@@ -165,29 +331,21 @@ class EpubScanner {
     return null;
   }
 
+  int _countWordsFromFile(String path) {
+    final input = InputFileStream(path);
+    try {
+      return _countWords(ZipDecoder().decodeStream(input));
+    } finally {
+      input.closeSync();
+    }
+  }
+
   int _countWords(Archive archive) {
     var count = 0;
-    final wordBreak = RegExp(r'\s+');
-    final markup = RegExp(r'<[^>]*>');
-    final scripts = RegExp(
-      r'<(script|style)\b[^>]*>[\s\S]*?</\1>',
-      caseSensitive: false,
-    );
     for (final entry in archive.files) {
-      final name = entry.name.toLowerCase();
-      if (!entry.isFile ||
-          !(name.endsWith('.xhtml') ||
-              name.endsWith('.html') ||
-              name.endsWith('.htm'))) {
-        continue;
-      }
+      if (!entry.isFile || !_isChapter(entry.name)) continue;
       try {
-        final contents = utf8.decode(entry.content, allowMalformed: true);
-        final text = contents
-            .replaceAll(scripts, ' ')
-            .replaceAll(markup, ' ')
-            .trim();
-        if (text.isNotEmpty) count += text.split(wordBreak).length;
+        count += _countChapter(entry.content);
       } catch (_) {
         // A damaged chapter should not prevent the book from being listed.
       }
@@ -195,8 +353,33 @@ class EpubScanner {
     return count;
   }
 
+  int _countChapter(List<int> bytes) {
+    final wordBreak = RegExp(r'\s+');
+    final markup = RegExp(r'<[^>]*>');
+    final scripts = RegExp(
+      r'<(script|style)\b[^>]*>[\s\S]*?</\1>',
+      caseSensitive: false,
+    );
+    final contents = utf8.decode(bytes, allowMalformed: true);
+    final text = contents
+        .replaceAll(scripts, ' ')
+        .replaceAll(markup, ' ')
+        .trim();
+    return text.isEmpty ? 0 : text.split(wordBreak).length;
+  }
+
+  bool _isChapter(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.xhtml') ||
+        lower.endsWith('.html') ||
+        lower.endsWith('.htm');
+  }
+
   String _fileTitle(String path) {
     final filename = path.split(Platform.pathSeparator).last;
-    return filename.substring(0, filename.length - '.epub'.length);
+    if (filename.toLowerCase().endsWith('.epub') && filename.length > 5) {
+      return filename.substring(0, filename.length - 5);
+    }
+    return filename;
   }
 }

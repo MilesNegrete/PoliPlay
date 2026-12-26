@@ -10,6 +10,7 @@ class SavedReaderState {
     required this.wordsByDay,
     required this.lastSelected,
     required this.statsPeriod,
+    this.started = const {},
   });
 
   final Map<String, dynamic> settings;
@@ -17,6 +18,7 @@ class SavedReaderState {
   final Map<String, dynamic> wordsByDay;
   final Map<String, dynamic>? lastSelected;
   final String statsPeriod;
+  final Map<String, double> started;
 }
 
 class ReaderStateStore {
@@ -58,6 +60,7 @@ class ReaderStateStore {
         statsPeriod: decoded['statsPeriod'] is String
             ? decoded['statsPeriod'] as String
             : 'week',
+        started: _startedOf(decoded['started']),
       );
     } catch (_) {
       return _emptyState();
@@ -71,6 +74,15 @@ class ReaderStateStore {
     lastSelected: null,
     statsPeriod: 'week',
   );
+
+  static Map<String, double> _startedOf(Object? value) {
+    if (value is! Map) return const {};
+    return {
+      for (final entry in value.entries)
+        if (entry.key is String && entry.value is num)
+          entry.key as String: (entry.value as num).toDouble(),
+    };
+  }
 
   Future<void> moveBooks(Map<String, String> paths) => _update((data) {
     final item = data['lastSelected'];
@@ -86,6 +98,13 @@ class ReaderStateStore {
         if (old != null) positions['pdf:${entry.value}'] = old;
       }
     }
+    final started = data['started'];
+    if (started is Map) {
+      for (final entry in paths.entries) {
+        final old = started.remove(entry.key);
+        if (old != null) started[entry.value] = old;
+      }
+    }
   });
 
   Future<void> saveSettings(Map<String, Object?> settings) =>
@@ -95,13 +114,30 @@ class ReaderStateStore {
     String fingerprint,
     Map<String, Object?> position, {
     required double progress,
+    String? path,
   }) => _update((data) {
     final positions = data['positions'] is Map
         ? Map<String, dynamic>.from(data['positions'] as Map)
         : <String, dynamic>{};
     positions[fingerprint] = {'position': position, 'progress': progress};
     data['positions'] = positions;
+    if (path != null) _writeStarted(data, path, progress);
   });
+
+  Future<void> markStarted(String path, {double progress = 0}) =>
+      _update((data) => _writeStarted(data, path, progress));
+
+  void _writeStarted(Map<String, dynamic> data, String path, double progress) {
+    final started = data['started'] is Map
+        ? Map<String, dynamic>.from(data['started'] as Map)
+        : <String, dynamic>{};
+    final previous = started[path];
+    final current = previous is num ? previous.toDouble() : 0.0;
+    started[path] = progress > current
+        ? progress
+        : (current > 0 ? current : 0.0001);
+    data['started'] = started;
+  }
 
   Future<void> recordWordsRead(int count) {
     if (count <= 0) return Future<void>.value();
@@ -149,6 +185,7 @@ class ReaderStateStore {
       'positions': <String, dynamic>{},
       'wordsByDay': <String, dynamic>{},
       'statsPeriod': 'week',
+      'started': <String, dynamic>{},
     };
     if (await file.exists()) {
       final decoded = jsonDecode(await file.readAsString());
