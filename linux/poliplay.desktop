@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PoliPlay
+Exec=/usr/bin/poliplay %f
+Icon=com.example.poliplay
+StartupWMClass=Com.example.poliplay
+Categories=AudioVideo;Player;
+Terminal=false
+MimeType=application/epub+zip;application/pdf;application/x-mobipocket-ebook;image/jpeg;image/png;image/gif;image/bmp;image/webp;audio/mpeg;audio/mp4;audio/x-m4b;audio/aac;audio/vnd.wave;audio/x-wav;audio/flac;audio/ogg;audio/x-opus+ogg;audio/x-vorbis+ogg;audio/x-flac+ogg;audio/x-ms-wma;audio/x-aiff;audio/x-ape;audio/AMR;video/mp4;video/quicktime;video/x-matroska;video/vnd.avi;video/x-msvideo;video/webm;video/mpeg;video/x-ms-wmv;video/3gpp;video/mp2t;video/ogg;video/x-theora+ogg;video/x-flv;

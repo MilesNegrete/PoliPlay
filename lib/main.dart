@@ -1,3 +1,8 @@
+import 'progress_sync.dart';
+import 'sync_users.dart';
+import 'wifi_page.dart';
+import 'match_dialog.dart';
+import 'media_serial.dart';
 import 'media_details.dart';
 import 'eink.dart';
 import 'about_poliplay.dart';
@@ -43,10 +48,10 @@ import 'linked_quote.dart';
 import 'video_history.dart';
 import 'video_page.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await display.initialize();
-  runApp(const PoliPlayApp());
+  runApp(PoliPlayApp(initialFile: Platform.isLinux ? args.firstOrNull : null));
 }
 
 Color get _ink => display.contrast ? Colors.black : const Color(0xFF18201D);
@@ -54,7 +59,8 @@ Color get _muted => display.contrast ? Colors.black : const Color(0xFF858B85);
 Color get _paper => display.contrast ? Colors.white : const Color(0xFFF7F7F3);
 
 class PoliPlayApp extends StatelessWidget {
-  const PoliPlayApp({super.key});
+  const PoliPlayApp({super.key, this.initialFile});
+  final String? initialFile;
 
   @override
   Widget build(BuildContext context) {
@@ -117,8 +123,15 @@ class PoliPlayApp extends StatelessWidget {
                 ),
                 dividerColor: const Color(0xFFECEDE8),
               ),
-        home: Platform.isWindows || Platform.isAndroid || Platform.isMacOS
-            ? MusicShell(builder: (queue) => HomePage(queue: queue))
+        home:
+            Platform.isLinux ||
+                Platform.isWindows ||
+                Platform.isAndroid ||
+                Platform.isMacOS
+            ? MusicShell(
+                builder: (queue) =>
+                    HomePage(queue: queue, initialFile: initialFile),
+              )
             : const HomePage(),
       ),
     );
@@ -128,12 +141,14 @@ class PoliPlayApp extends StatelessWidget {
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
+    this.initialFile,
     this.queue,
     this.libraryStore,
     this.readerStateStore,
     this.notesStore = const NotesStore(),
   });
 
+  final String? initialFile;
   final LibraryStore? libraryStore;
   final ReaderStateStore? readerStateStore;
   final NotesStore notesStore;
@@ -214,19 +229,8 @@ class _HomePageState extends State<HomePage> {
   bool get audioSection =>
       _section == _Section.music || _section == _Section.podcasts;
   String get mediaKey => audioSection ? 'music' : _section.name;
-  bool podcast(LibraryMediaFile f) {
-    final override = org.data['music:${f.path}']?['Podcast'];
-    if (override != null) return override == 'true';
-    final folder =
-        f.folder ??
-        (f.path.startsWith('content://')
-            ? Uri.tryParse(f.path)?.pathSegments.lastOrNull
-            : f.path);
-    return RegExp(
-      r'(^|[/:])podcasts?(/|$)',
-      caseSensitive: false,
-    ).hasMatch((folder ?? '').replaceAll(String.fromCharCode(92), '/'));
-  }
+  bool podcast(LibraryMediaFile f) =>
+      mediaPrefix(f, org.data['music:${f.path}']) == 'P';
 
   List<LibraryMediaFile> get selectable =>
       (audioSection
@@ -477,6 +481,11 @@ class _HomePageState extends State<HomePage> {
                   value: 'edit',
                   child: Text('Edit Metadata'),
                 ),
+              if (selected.length == 1)
+                const PopupMenuItem(
+                  value: 'audio',
+                  child: Text('Linked audiobooks'),
+                ),
               if (canOrganize)
                 const PopupMenuItem(
                   value: 'organize',
@@ -486,6 +495,14 @@ class _HomePageState extends State<HomePage> {
                 PopupMenuItem(value: field, child: Text('Add to $field')),
             ],
             onSelected: (field) async {
+              if (field == 'audio') {
+                final book = editions.firstWhere(
+                  (b) => b.path == selected.single,
+                );
+                setState(() => selection = null);
+                await _linkedAudio(book);
+                return;
+              }
               if (field == 'organize') {
                 await organizeBooks(selected);
                 return;
@@ -626,7 +643,9 @@ class _HomePageState extends State<HomePage> {
     _player.close();
     final queue = widget.queue;
     if (book && queue?.current?.path == file.path) {
-      unawaited(playbackChannel.invokeMethod<void>('stop'));
+      if (!Platform.isLinux) {
+        unawaited(playbackChannel.invokeMethod<void>('stop'));
+      }
       queue!.stop();
     }
     setState(() => _shelf.classify(file, book));
@@ -679,6 +698,10 @@ class _HomePageState extends State<HomePage> {
       _selectNav(
         sections.where((v) => v.name == d.start).firstOrNull ?? _Section.home,
       );
+      if (mounted && widget.initialFile != null) {
+        await _openLocalFile(File(widget.initialFile!).absolute);
+        return;
+      }
       if (!mounted || !(Platform.isAndroid || Platform.isIOS)) return;
       _incoming.setMethodCallHandler((_) => _receive());
       _receive();
@@ -815,6 +838,7 @@ class _HomePageState extends State<HomePage> {
                       child: Column(
                         children: [
                           _TopBar(
+                            wifi: _wifiSync,
                             sidebar: sidebar,
                             toggleSidebar: () => setState(
                               () => _sidebarCollapsed = !_sidebarCollapsed,
@@ -1121,6 +1145,14 @@ class _HomePageState extends State<HomePage> {
                       ),
                       if (detail.author != null) Text(detail.author!),
                       const SizedBox(height: 12),
+                      SerialLabel(
+                        detail.path,
+                        bookPrefix(detail.fields['identifier']),
+                      ),
+                      TextButton(
+                        onPressed: () => _linkedAudio(detail),
+                        child: const Text('Linked audiobooks'),
+                      ),
                       const Text('File location'),
                       SelectableText(detail.path),
                       const SizedBox(height: 12),
@@ -1164,6 +1196,7 @@ class _HomePageState extends State<HomePage> {
     }
     if (_section == _Section.audiobooks) {
       return AudiobookView(
+        onRead: _openBook,
         editions: editions,
         player: _player,
         files: [
@@ -1636,6 +1669,22 @@ class _HomePageState extends State<HomePage> {
     await _openMediaFile(file, from: [file]);
   }
 
+  Future<void> _linkedAudio(EpubBook book) async {
+    final audio = await chooseAudiobook(
+      context,
+      _shelf,
+      book,
+      _shelf.books(
+        _mediaFiles.map((f) => org.song(f, kind: 'audiobooks')).toList(),
+      ),
+    );
+    if (!mounted || audio == null) return;
+    _selectNav(_Section.audiobooks);
+    if (_player.book?.id != audio.id || _player.error != null) {
+      await _startBook(audio);
+    }
+  }
+
   Future<void> _startBook(AudioBook book) async {
     final mark = _shelf.resume(book);
     if (Platform.isAndroid && (mark.index > 0 || mark.offset > 0)) {
@@ -1651,6 +1700,45 @@ class _HomePageState extends State<HomePage> {
       _ContinueItem(kind: 'audiobook', path: book.id, title: book.title),
     );
     await _player.start(book);
+  }
+
+  Future<void> _openLocalFile(File file) async {
+    final path = file.path;
+    final name = file.uri.pathSegments.last;
+    try {
+      final exists = await file.exists();
+      if (!mounted) return;
+      if (exists) {
+        if (EpubScanner.formatOf(name) != null) {
+          final book =
+              _books.where((b) => b.path == path).firstOrNull ??
+              await _epubScanner.readBook(path);
+          if (mounted) await _openBook(book);
+          return;
+        }
+        if (PhotoScanner.supports(name)) {
+          await _openPhoto(LibraryPhoto(path: path, name: name));
+          return;
+        }
+        final kind = MediaScanner.kindFor(name);
+        if (kind != null) {
+          // Standalone M4B files use the Linux audio player.
+          final track = LibraryMediaFile(
+            path: path,
+            name: name,
+            kind: kind == MediaKind.audiobook ? MediaKind.music : kind,
+          );
+          await _openMediaFile(track, from: [track], confirmed: true);
+          return;
+        }
+      }
+    } catch (error) {
+      debugPrint('File launch failed: $error');
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not open $name')));
+    }
   }
 
   Future<void> _openMediaFile(
@@ -1816,6 +1904,41 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _wifiSync() async {
+    if (_isScanning || _isLoadingLibrary || transferring) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Wait for the library to finish updating.'),
+        ),
+      );
+      return;
+    }
+    await _historyReady;
+    try {
+      final users = SyncUsers(await _libraryStore.syncUsersFile());
+      await users.load();
+      if (!mounted) return;
+      final progress = ProgressSync(
+        editions,
+        _mediaFiles.where((f) => f.kind == MediaKind.video).toList(),
+        _readerStateStore,
+        _history,
+        (f) => mediaPrefix(f, org.data['video:${f.path}']),
+      );
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => WifiPage(users, progress)),
+      );
+      EpubReaderPage.clearRecent();
+      await _refreshReaderStats();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to load local sync settings.')),
+        );
+      }
+    }
+  }
+
   bool transferring = false;
   Future<void> transfer(bool importing) async {
     if (transferring || _isScanning || _isLoadingLibrary) return;
@@ -1830,12 +1953,15 @@ class _HomePageState extends State<HomePage> {
         _photos,
         notes,
         _shelf.contains,
+        shelf: _shelf,
       );
       String message;
       if (importing) {
         final picked = await FilePicker.platform.pickFiles();
         final path = picked?.files.single.path;
         if (path == null || !mounted) return;
+        await catalog.prepareSerials();
+        if (!mounted) return;
         final changes = catalog.edits(path);
         if (changes.isEmpty) {
           message = 'No changes for matching library items.';
@@ -1866,6 +1992,7 @@ class _HomePageState extends State<HomePage> {
       } else {
         temp = await Directory.systemTemp.createTemp('poliplay-');
         final file = File('${temp.path}/catalog.sqlite');
+        await catalog.prepareSerials();
         catalog.exportTo(file.path);
         final mobile = Platform.isAndroid || Platform.isIOS;
         final path = await FilePicker.platform.saveFile(
@@ -2025,7 +2152,7 @@ class _HomePageState extends State<HomePage> {
         queue?.resumeMusic();
       }
       if (removed(queue?.current?.path)) {
-        if (queue?.suspended == false) {
+        if (!Platform.isLinux && queue?.suspended == false) {
           unawaited(
             playbackChannel.invokeMethod<void>('stop').catchError((_) {}),
           );
@@ -2864,6 +2991,7 @@ class _NavButton extends StatelessWidget {
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
+    required this.wifi,
     required this.transfer,
     required this.sidebar,
     required this.toggleSidebar,
@@ -2880,7 +3008,7 @@ class _TopBar extends StatelessWidget {
   final bool sidebar;
   final VoidCallback? folders;
   final VoidCallback settings;
-  final VoidCallback toggleSidebar, diagnostics;
+  final VoidCallback toggleSidebar, diagnostics, wifi;
   final VoidCallback manage;
   final VoidCallback? selectBooks;
   final bool compact;
@@ -2892,6 +3020,7 @@ class _TopBar extends StatelessWidget {
       if (folders != null) 'Library Folders': folders!,
       'Library Sections': manage,
       'Device and Appearance': settings,
+      'Wi-Fi progress sync': wifi,
       'Diagnostics': diagnostics,
       'Export SQLite Database': () => transfer(false),
       'Import SQLite Database': () => transfer(true),
@@ -3440,6 +3569,7 @@ class _PhotoGrid extends StatelessWidget {
                   child: MediaDetails(
                     photo.path,
                     {'Title': photo.name},
+                    prefix: 'O',
                     child: Material(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
@@ -3648,6 +3778,7 @@ class _MediaFileList extends StatelessWidget {
               org.edit(context, kind.name, file.path, mediaFields(file)),
           child: MediaDetails.file(
             file,
+            prefix: mediaPrefix(file, org.data['video:${file.path}']),
             child: ArtworkTile(
               file.path,
               kind.name,
@@ -3749,7 +3880,13 @@ class _MediaFileList extends StatelessWidget {
                           ],
                         ),
                       ),
-                      MediaDetails.file(file),
+                      MediaDetails.file(
+                        file,
+                        prefix: mediaPrefix(
+                          file,
+                          org.data['video:${file.path}'],
+                        ),
+                      ),
                     ],
                   ),
                 ),

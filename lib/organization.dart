@@ -1,3 +1,4 @@
+import 'media_serial.dart';
 import 'isbn_lookup.dart';
 import 'reader_metadata.dart';
 
@@ -388,6 +389,8 @@ class Organization {
                     ?.fields[entry.value] ??
                 '',
       if (kind == 'video')
+        'Video type': data[key]?['Video type'] ?? 'Automatic',
+      if (kind == 'video')
         for (final field in ['Series', 'Season', 'Episode'])
           field: data[key]?[field] ?? '',
       'Shelf': data[key]?['Shelf'] ?? '',
@@ -398,6 +401,7 @@ class Organization {
         values,
         choices(kind, 'Shelf'),
         books,
+        bookPath: kind == 'books' ? path : null,
         seriesNames: kind == 'video' ? choices(kind, 'Series') : const [],
       ),
     );
@@ -451,6 +455,7 @@ class _Editor extends StatefulWidget {
     this.values,
     this.shelves,
     this.books, {
+    this.bookPath,
     this.title,
     this.seriesNames = const [],
   });
@@ -458,6 +463,7 @@ class _Editor extends StatefulWidget {
   final Map<String, String> values;
   final List<String> shelves;
   final List<EpubBook> books;
+  final String? bookPath;
   final String? title;
 
   @override
@@ -500,38 +506,59 @@ class _EditorState extends State<_Editor> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (widget.bookPath != null)
+                SerialLabel(widget.bookPath!, bookPrefix(fields['ISBN']?.text)),
               for (final e in fields.entries) ...[
-                TextField(
-                  controller: e.value,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: e.key,
-                    errorText:
-                        (e.key == 'Season' || e.key == 'Episode') &&
-                            invalidNumber(e.key)
-                        ? 'Enter a whole number of 0 or more'
-                        : null,
-                    hintText: e.key == 'Shelf' ? 'Enter a shelf name' : null,
-                    suffixIcon:
-                        (e.key == 'Shelf'
-                                ? widget.shelves
-                                : e.key == 'Series'
-                                ? series
-                                : <String>[])
-                            .isEmpty
-                        ? null
-                        : PopupMenuButton<String>(
-                            icon: const Icon(Icons.expand_more),
-                            tooltip: 'Choose ${e.key}',
-                            onSelected: (v) => setState(() => e.value.text = v),
-                            itemBuilder: (_) => [
-                              for (final name
-                                  in e.key == 'Shelf' ? widget.shelves : series)
-                                PopupMenuItem(value: name, child: Text(name)),
-                            ],
-                          ),
+                if (e.key == 'Video type')
+                  DropdownButtonFormField<String>(
+                    initialValue: e.value.text,
+                    decoration: const InputDecoration(labelText: 'Video type'),
+                    items: [
+                      for (final type in [
+                        'Automatic',
+                        'Movie',
+                        'Series',
+                        'Web video',
+                      ])
+                        DropdownMenuItem(value: type, child: Text(type)),
+                    ],
+                    onChanged: (v) => e.value.text = v!,
+                  )
+                else
+                  TextField(
+                    controller: e.value,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: e.key,
+                      errorText:
+                          (e.key == 'Season' || e.key == 'Episode') &&
+                              invalidNumber(e.key)
+                          ? 'Enter a whole number of 0 or more'
+                          : null,
+                      hintText: e.key == 'Shelf' ? 'Enter a shelf name' : null,
+                      suffixIcon:
+                          (e.key == 'Shelf'
+                                  ? widget.shelves
+                                  : e.key == 'Series'
+                                  ? series
+                                  : <String>[])
+                              .isEmpty
+                          ? null
+                          : PopupMenuButton<String>(
+                              icon: const Icon(Icons.expand_more),
+                              tooltip: 'Choose ${e.key}',
+                              onSelected: (v) =>
+                                  setState(() => e.value.text = v),
+                              itemBuilder: (_) => [
+                                for (final name
+                                    in e.key == 'Shelf'
+                                        ? widget.shelves
+                                        : series)
+                                  PopupMenuItem(value: name, child: Text(name)),
+                              ],
+                            ),
+                    ),
                   ),
-                ),
                 if (e.key == 'ISBN')
                   IsbnLookup(
                     input: e.value.text,

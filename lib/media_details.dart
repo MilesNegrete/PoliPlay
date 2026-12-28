@@ -1,19 +1,36 @@
+import 'media_serial.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'media_scanner.dart';
 import 'organization.dart';
 
 class MediaDetails extends StatelessWidget {
-  const MediaDetails(this.path, this.fields, {super.key, this.child});
+  const MediaDetails(
+    this.path,
+    this.fields, {
+    super.key,
+    this.child,
+    required this.prefix,
+  });
 
-  factory MediaDetails.file(LibraryMediaFile file, {Widget? child}) =>
-      MediaDetails(file.path, {
-        ...mediaFields(file),
-        if (file.number > 0) 'Track': file.number.toString(),
-        if (file.folder != null) 'Folder': file.folder!,
-      }, child: child);
+  factory MediaDetails.file(
+    LibraryMediaFile file, {
+    Widget? child,
+    String? prefix,
+  }) => MediaDetails(
+    file.path,
+    {
+      ...mediaFields(file),
+      if (file.number > 0) 'Track': file.number.toString(),
+      if (file.folder != null) 'Folder': file.folder!,
+    },
+    prefix: prefix ?? mediaPrefix(file, null),
+    child: child,
+  );
 
   final String path;
+  final String prefix;
   final Map<String, String> fields;
   final Widget? child;
 
@@ -31,6 +48,8 @@ class MediaDetails extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                SerialLabel(path, prefix),
+                const SizedBox(height: 12),
                 for (final entry in {...fields, 'File location': path}.entries)
                   if (entry.value.isNotEmpty) ...[
                     Text(

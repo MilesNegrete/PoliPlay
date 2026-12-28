@@ -1,6 +1,9 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -38,7 +41,15 @@ static void my_application_activate(GApplication* application) {
   if (executable) {
     g_autofree gchar* root = g_path_get_dirname(executable);
     g_autofree gchar* icon = g_build_filename(root, "data", "flutter_assets", "Assets", "poliplay.png", nullptr);
-    gtk_window_set_icon_from_file(window, icon, nullptr);
+    // Keep the X11 icon property below the standard request size limit.
+    g_autoptr(GError) error = nullptr;
+    g_autoptr(GdkPixbuf) logo = gdk_pixbuf_new_from_file_at_scale(
+        icon, 128, 128, TRUE, &error);
+    if (logo) {
+      gtk_window_set_icon(window, logo);
+    } else {
+      g_warning("Cannot load PoliPlay icon: %s", error->message);
+    }
   }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
@@ -59,6 +70,19 @@ static void my_application_activate(GApplication* application) {
   g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
+
+#ifdef GDK_WINDOWING_X11
+  // Ask X11 to retain compositing even when the player fills the screen.
+  GdkWindow* surface = gtk_widget_get_window(GTK_WIDGET(window));
+  if (surface && GDK_IS_X11_WINDOW(surface)) {
+    const gulong keep_composited = 2;
+    gdk_property_change(surface,
+                        gdk_atom_intern_static_string("_NET_WM_BYPASS_COMPOSITOR"),
+                        gdk_atom_intern_static_string("CARDINAL"), 32,
+                        GDK_PROP_MODE_REPLACE,
+                        reinterpret_cast<const guchar*>(&keep_composited), 1);
+  }
+#endif
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 

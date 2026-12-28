@@ -12,6 +12,10 @@ import 'package:flutter/foundation.dart' show mapEquals, listEquals;
 
 import 'media_scanner.dart';
 import 'music_queue.dart';
+import 'linux_music_player.dart';
+
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 
 Future<bool?> chooseResume(BuildContext context, String title, String detail) =>
     showDialog<bool>(
@@ -149,7 +153,9 @@ class _MusicShellState extends State<MusicShell> {
                         : const Color(0xFF18201D),
                     child: SafeArea(
                       top: full,
-                      child: MusicPlayerPage.banner(queue: queue),
+                      child: RepaintBoundary(
+                        child: MusicPlayerPage.banner(queue: queue),
+                      ),
                     ),
                   ),
                 ),
@@ -196,6 +202,9 @@ class MusicPlayerPage extends StatefulWidget {
 }
 
 class _MusicPlayerPageState extends State<MusicPlayerPage> {
+  final _linux = defaultTargetPlatform == TargetPlatform.linux
+      ? LinuxMusicPlayer()
+      : null;
   static final _channel = playbackChannel;
 
   ({double volume, bool muted, bool loop, MusicRepeatMode repeat})?
@@ -311,7 +320,8 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   }
 
   void _syncPolling() {
-    if (widget.track.kind != MediaKind.video &&
+    if (_linux == null &&
+        widget.track.kind != MediaKind.video &&
         widget.queue?.fullScreen != true &&
         (widget.queue?.reading == true || widget.queue?.collapsed == true)) {
       _timer?.cancel();
@@ -319,7 +329,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       return;
     }
     if (_timer != null) return;
-    final interval = Platform.isWindows
+    final interval = _linux != null || Platform.isWindows
         ? const Duration(milliseconds: 500)
         : const Duration(seconds: 2);
     _timer = Timer.periodic(interval, (_) {
@@ -336,6 +346,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       if (widget.queue?.suspended != true) _channel.setMethodCallHandler(null);
     }
     _timer?.cancel();
+    unawaited(_linux?.dispose());
     super.dispose();
   }
 
@@ -343,10 +354,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     if (widget.queue?.suspended == true) return;
     _pending = true;
     try {
-      final state = await _channel.invokeMapMethod<Object?, Object?>(
-        name,
-        args,
-      );
+      final state = _linux != null
+          ? await _linux.command(name, args)
+          : await _channel.invokeMapMethod<Object?, Object?>(name, args);
       if (!mounted ||
           widget.queue?.suspended == true ||
           (widget.queue != null &&

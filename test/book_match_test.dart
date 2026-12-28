@@ -139,4 +139,44 @@ void main() {
     expect(shelf.links.linked, isEmpty);
     await tap('Later');
   });
+  testWidgets('link from ebook and choose linked audio for playback', (
+    tester,
+  ) async {
+    final shelf = AudioShelf();
+    final audio = AudioBook('id', 'Rain', [
+      const LibraryMediaFile(
+        path: 'rain.m4b',
+        name: 'rain.m4b',
+        kind: MediaKind.audiobook,
+      ),
+    ]);
+    AudioBook? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = await chooseAudiobook(
+                  context,
+                  shelf,
+                  const EpubBook(path: 'rain.epub', title: 'Rain'),
+                  [audio],
+                );
+              },
+              child: const Text('Choose'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final label in ['Choose', 'Rain', 'Link']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(shelf.links.linked['id'], 'rain.epub');
+    await tester.tap(find.byTooltip('Listen'));
+    await tester.pumpAndSettle();
+    expect(selected, audio);
+  });
 }

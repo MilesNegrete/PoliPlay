@@ -185,10 +185,11 @@ void main() {
     await tap(find.byTooltip('More options'));
     expect(find.byType(PopupMenuItem<String>), findsNWidgets(3));
     await tap(find.text('Settings'));
-    expect(find.byType(SimpleDialogOption), findsNWidgets(6));
+    expect(find.byType(SimpleDialogOption), findsNWidgets(7));
     for (final label in [
       'Library Folders',
       'Device and Appearance',
+      'Wi-Fi progress sync',
       'Diagnostics',
       'Export SQLite Database',
       'Import SQLite Database',

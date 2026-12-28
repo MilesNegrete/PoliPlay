@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'organization.dart';
+import 'audiobooks.dart';
+import 'book_match.dart';
+import 'media_serial.dart';
 import 'epub_scanner.dart';
 import 'media_scanner.dart';
 import 'notes_library.dart';
@@ -15,20 +18,43 @@ typedef Metadata = Map<String, String>;
 class Catalog {
   final Organization org;
   final items = <String, Metadata>{};
+  final _linkedBooks = <String, String>{};
+  final _prefixes = <String, String>{};
+  Future<void> prepareSerials() async {
+    for (final entry in _prefixes.entries) {
+      final fingerprint = await mediaFingerprint(
+        entry.key.substring(entry.key.indexOf(':') + 1),
+      );
+      if (fingerprint == null) continue;
+      items[entry.key]!.addAll({
+        'Serial': mediaSerial(entry.value, fingerprint),
+        'Fingerprint': fingerprint,
+      });
+    }
+    for (final link in _linkedBooks.entries) {
+      final serial = items[link.value]?['Serial'];
+      if (serial != null) items[link.key]?['LinkedBookSerial'] = serial;
+    }
+  }
+
   Catalog(
     this.org,
     List<EpubBook> books,
     List<LibraryMediaFile> media,
     List<LibraryPhoto> photos,
     List<NoteEntry> notes,
-    bool Function(LibraryMediaFile) audiobook,
-  ) {
+    bool Function(LibraryMediaFile) audiobook, {
+    AudioShelf? shelf,
+  }) {
     void add(String kind, String path, Metadata fields) {
       final key = '$kind:$path';
       items[key] = {...fields, 'Shelf': '', ...?org.data[key]};
     }
 
     for (final b in books) {
+      _prefixes['books:${b.path}'] = bookPrefix(
+        org.book(b).fields['identifier'],
+      );
       add('books', b.path, {
         'Title': b.title,
         'Author': b.author ?? '',
@@ -40,10 +66,19 @@ class Catalog {
       });
     }
     for (final f in media) {
+      final kind = f.kind == MediaKind.video
+          ? 'video'
+          : audiobook(f)
+          ? 'audiobooks'
+          : 'music';
+      final key = '$kind:${f.path}';
+      _prefixes[key] = kind == 'audiobooks'
+          ? 'B'
+          : mediaPrefix(f, org.data[key]);
       if (f.kind == MediaKind.video) {
         add('video', f.path, {'Title': f.name});
       } else {
-        add(audiobook(f) ? 'audiobooks' : 'music', f.path, {
+        add(kind, f.path, {
           'Title': f.displayName,
           'Artist': f.artist ?? '',
           'Album': f.album ?? '',
@@ -51,7 +86,24 @@ class Catalog {
         });
       }
     }
+    if (shelf != null) {
+      final editions = {
+        for (final book in books) editionKey(book): 'books:${book.path}',
+      };
+      for (final recording in shelf.books(media)) {
+        final linked = editions[shelf.links.linked[recording.id]];
+        final prefix = bookPrefix(
+          shelf.links.details[recording.id]?['identifier'],
+        );
+        for (final file in recording.files) {
+          final key = 'audiobooks:${file.path}';
+          _prefixes[key] = prefix;
+          if (linked != null) _linkedBooks[key] = linked;
+        }
+      }
+    }
     for (final p in photos) {
+      _prefixes['pictures:${p.path}'] = 'O';
       add('pictures', p.path, {'Title': p.name});
     }
     for (final n in notes) {
@@ -76,11 +128,11 @@ class Catalog {
     try {
       db.execute('PRAGMA user_version=1');
       db.execute(
-        'CREATE TABLE catalog(kind TEXT NOT NULL,path TEXT NOT NULL,${columns.map((c) => '"$c" TEXT').join(',')},original TEXT NOT NULL, PRIMARY KEY(kind,path))',
+        'CREATE TABLE catalog(kind TEXT NOT NULL,path TEXT NOT NULL,${columns.map((c) => '"$c" TEXT').join(',')},Serial TEXT, Fingerprint TEXT,LinkedBookSerial TEXT,original TEXT NOT NULL, PRIMARY KEY(kind,path))',
       );
       db.execute('BEGIN');
       final insert = db.prepare(
-        'INSERT INTO catalog VALUES(${List.filled(columns.length + 3, '?').join(',')})',
+        'INSERT INTO catalog VALUES(${List.filled(columns.length + 6, '?').join(',')})',
       );
       try {
         for (final e in items.entries) {
@@ -89,6 +141,9 @@ class Catalog {
             e.key.substring(0, i),
             e.key.substring(i + 1),
             for (final c in columns) e.value[c],
+            e.value['Serial'],
+            e.value['Fingerprint'],
+            e.value['LinkedBookSerial'],
             jsonEncode(e.value),
           ]);
         }
@@ -113,13 +168,26 @@ class Catalog {
               'table') {
         throw const FormatException('Choose a PoliPlay catalog export.');
       }
+      final matches = <String, List<String>>{};
+      for (final e in items.entries) {
+        final fingerprint = e.value['Fingerprint'];
+        if (fingerprint != null) {
+          (matches["${e.key.split(':').first}:$fingerprint"] ??= []).add(e.key);
+        }
+      }
       for (final row in db.select(
         'SELECT kind,path,original,${columns.map((c) => '"$c"').join(',')} FROM catalog',
       )) {
-        final key = "${row['kind']}:${row['path']}";
+        var key = "${row['kind']}:${row['path']}";
+        final original = Map<String, String>.from(jsonDecode(row['original']));
+        final fingerprint = original['Fingerprint'];
+        if (fingerprint != null && items[key]?['Fingerprint'] != fingerprint) {
+          final match = matches["${row['kind']}:$fingerprint"]?.singleOrNull;
+          if (match == null) continue;
+          key = match;
+        }
         final current = items[key];
         if (current == null) continue;
-        final original = Map<String, String>.from(jsonDecode(row['original']));
         for (final field in current.keys) {
           if (!columns.contains(field) ||
               field == 'format' ||

@@ -1,3 +1,4 @@
+import 'media_serial.dart';
 import 'media_details.dart';
 import 'eink.dart';
 import 'artwork.dart';
@@ -313,6 +314,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
             onSecondaryTapUp: (d) => openMenu(d.globalPosition),
             child: MediaDetails.file(
               song,
+              prefix: mediaPrefix(song, widget.org?.data['music:${song.path}']),
               child: ArtworkTile(
                 song.path,
                 'music',
@@ -397,7 +399,13 @@ class _MusicLibraryState extends State<MusicLibrary> {
                           ],
                         ),
                       ),
-                      MediaDetails.file(song),
+                      MediaDetails.file(
+                        song,
+                        prefix: mediaPrefix(
+                          song,
+                          widget.org?.data['music:${song.path}'],
+                        ),
+                      ),
                       PopupMenuButton<String>(
                         tooltip: 'Song options',
                         onSelected: handle,

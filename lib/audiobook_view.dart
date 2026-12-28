@@ -1,3 +1,4 @@
+import 'media_serial.dart';
 import 'eink.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -19,10 +20,12 @@ class AudiobookView extends StatefulWidget {
     super.key,
     required this.player,
     required this.files,
+    this.onRead,
     this.editions = const [],
     required this.classify,
     required this.onStart,
   });
+  final ValueChanged<EpubBook>? onRead;
   final List<EpubBook> editions;
   final BookPlayer player;
   final List<LibraryMediaFile> files;
@@ -100,6 +103,10 @@ class _AudiobookViewState extends State<AudiobookView> {
 
                 return ListTile(
                   title: Text(book.files[i].displayName),
+                  subtitle: SerialLabel(
+                    book.files[i].path,
+                    bookPrefix(shelf.links.details[book.id]?['identifier']),
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -281,18 +288,21 @@ class _AudiobookViewState extends State<AudiobookView> {
                         onPressed: () async {
                           await showDialog<void>(
                             context: context,
-                            builder: (_) =>
-                                MatchDialog(shelf, book, widget.editions),
+                            builder: (_) => MatchDialog(
+                              shelf,
+                              book,
+                              widget.editions,
+                              onRead: widget.onRead,
+                            ),
                           );
                           if (mounted) setState(() {});
                         },
                       ),
-                      if (book.files.length > 1)
-                        IconButton(
-                          tooltip: 'File order',
-                          icon: const Icon(Icons.reorder),
-                          onPressed: () => _order(book),
-                        ),
+                      IconButton(
+                        tooltip: 'File order',
+                        icon: const Icon(Icons.reorder),
+                        onPressed: () => _order(book),
+                      ),
                     ],
                   ),
                 ),

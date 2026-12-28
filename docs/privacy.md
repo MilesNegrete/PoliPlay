@@ -16,6 +16,14 @@ PoliPlay saves settings, shelves, metadata edits, playlists, queues, reading and
 
 When you play audio, Android can show playback controls and media information such as the track title on the lock screen and connected devices. Your device settings control what others can see.
 
+## Optional Wi-Fi progress sync
+
+When you choose **Find devices**, PoliPlay sends a discovery request on the local network. A sharing device responds so its network address can appear in the list. Discovery does not include credentials or library information.
+
+When you join a host, PoliPlay verifies the host code and sends your sync username and password through an encrypted connection to that device. The host stores local usernames and salted Argon2id password hashes. All authorized sync users share access to this library’s progress. You can remove users from the Host screen.
+
+During sync, the devices exchange media serials (which can include ISBNs), file fingerprints, reading positions and video resume times. The exchange excludes file paths, titles, media files, notes and daily reading counts. No sync data goes to a developer service. Stop sharing or leave the hosting screen to close the listener.
+
 ## Optional ISBN lookup
 
 When you choose **Look up ISBN on Open Library**, PoliPlay sends the ISBN to Open Library over HTTPS. Open Library receives your IP address and an app identifier with the request. PoliPlay does not upload book files, notes or other library metadata for this lookup. Manual editing works offline.

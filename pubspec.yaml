@@ -29,6 +29,8 @@ dependencies:
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7
   flutter_markdown_plus: ^1.1.0
+  basic_utils: ^5.8.2
+  cryptography: ^2.9.0
 
 dev_dependencies:
   flutter_test:

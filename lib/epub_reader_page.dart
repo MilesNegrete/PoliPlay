@@ -165,6 +165,12 @@ class _RecentBook with WidgetsBindingObserver {
 }
 
 class EpubReaderPage extends StatefulWidget {
+  static void clearRecent() {
+    for (final item in _RecentBook._recent.toList()) {
+      item.discard();
+    }
+  }
+
   const EpubReaderPage({
     super.key,
     required this.path,

@@ -36,6 +36,26 @@ In Books, choose **Organize book files** for the whole library, including other 
 
 These are one-time moves of original files. PoliPlay keeps filenames, skips missing tags and occupied destinations, and leaves empty folders in place. If you moved files in Finder, scan the library folder again before organizing. A rescan discovers the new paths but cannot reliably match old progress to those files.
 
+## Wi-Fi progress sync
+
+Open **More options → Settings → Wi-Fi progress sync** on both devices on the same trusted network.
+
+1. On one device, choose **Host**. Add a sync username and a unique password of 15–128 characters, then choose **Start sharing**. Keep the screen open.
+2. On the other device, choose **Join → Find devices**. Tap the host address or type it manually. Enter the verification code from the host screen, the username and the password, then choose **Sync progress**.
+3. Check the update counts and choose **Stop sharing** on the host. A new sharing session gets a new code. Remove a sync user under **Host** to revoke access.
+
+Sync is manual and bidirectional. Each account grants access to the same library’s progress. PoliPlay matches the full serial and file fingerprint, so both copies need the same category and ISBN. It keeps the farther saved page or reading position and the larger video resume time. Rewinds, cleared history and completed videos without a resume time do not clear the other device. Audiobooks, podcasts, music, notes, reading statistics and media files are excluded.
+
+Discovery uses local IPv4 UDP broadcasts on port 42836. Encrypted transfers use TCP on the same port. Allow local network access if prompted. If broadcasts are blocked, enter the address shown by the host. Guest Wi-Fi networks can prevent devices from reaching each other even with manual entry.
+
+## Media serial numbers
+
+Open **Details** for music, podcasts, photos and videos, **Edit Metadata** for books, or **File order** for audiobook files. Each serial ends in eight digits derived from the file size and samples from the beginning, middle and end. Identical copies share these digits. Editing or converting a file can change them.
+
+Books use B followed by a valid ISBN when available. Audiobook files use B. Series use S, movies M, web videos W, podcasts P, music C and photos O. Use **Edit Metadata → Video type** to override automatic video classification. Changing the category or correcting an ISBN changes the prefix.
+
+SQLite exports include read-only `Serial` and `Fingerprint` values for readable media. Eight digits can repeat, so imports use the longer fingerprint to match a moved file within the same media category. Ambiguous matches without a matching path are skipped. Older exports still match by path.
+
 ## Editing library metadata in SQLite
 
 Choose **More options → Settings → Export SQLite Database**. Open the exported file with a SQLite editor or script. The `catalog` table has one row per item. Keep `kind`, `path`, and `original` unchanged so PoliPlay can match each item and detect conflicts. The file includes private titles and paths, so review it before sharing.
@@ -54,11 +74,30 @@ Open **Video** and select a file. Use the timeline to seek, the fullscreen butto
 
 **Continue Watching** lists unfinished videos in the current library, most recent first. PoliPlay saves the position every ten seconds during playback and when you pause, leave the player, or background the app. Finished videos remain available in **All videos**. Progress is stored locally by file path or Android document URI, so moving or renaming a file can break its resume link.
 
+## Installing on Linux Mint 22 (x86-64)
+
+After setting up Flutter as described below, build and install from the project root with GTK 3 and libmpv development files, desktop-file-utils and dpkg installed.
+
+```sh
+flutter build linux --release
+./linux/build-deb.sh
+sudo apt install ./build/poliplay_0.2.2+7_amd64.deb
+```
+
+The package installs a standalone copy under `/usr/lib/poliplay`. If you previously ran `linux/install-launcher.sh`, move the old launcher out of the menu so it cannot override the package.
+
+```sh
+mv -i ~/.local/share/applications/com.example.poliplay.desktop ~/poliplay-launcher.desktop.bak
+update-desktop-database ~/.local/share/applications
+```
+
+In Files, right-click a supported file, choose **Properties → Open With**, select **PoliPlay** and click **Set as default**. Repeat for each file type you want. Each file opens in a new instance. Standalone M4B files play as audio. To uninstall, run `sudo apt remove poliplay`.
+
 ## Running locally
 
 Use Flutter 3.50.3 (which includes Dart 3.14.3) to match the project's lockfile. Run `flutter pub get --enforce-lockfile` from the project root.
 
-- On Linux, run `flutter run -d linux`.
+- On Linux, run `flutter run -d linux`. To add the x64 release to your desktop menu, run `flutter build linux --release` followed by `./linux/install-launcher.sh`. The launcher points to the build directory, so rebuild after cleaning it.
 - On Windows, install Visual Studio's **Desktop development with C++** workload and a Windows SDK. Run `flutter run -d windows` or build with `flutter build windows --release`.
 - On macOS, install full Xcode, open it to complete setup, and check `flutter doctor -v`. Run `flutter run -d macos`. Use `flutter build macos --release` for a release build.
 - For Android, install the Android SDK and accept its licenses with `flutter doctor --android-licenses`. Run `flutter build apk --debug` to build `build/app/outputs/flutter-apk/app-debug.apk`, or use `flutter run` with an Android device or emulator.
@@ -107,6 +146,8 @@ The Rust server is still planned for other media types; local media scanning cur
 ### Matching audiobooks to ebooks
 
 Rescan your library to index EPUB, MOBI and PDF metadata. In Audiobooks, use **Match ebook** beside a recording. Expand **Recording details** to correct the title or author and add an identifier, language, series or edition. Select a suggestion and confirm **Link**. **Later** leaves the decision open. Rejecting a suggestion hides it for that recording. **Show all for manual linking** includes rejected and unrelated editions. Reopen the dialog to unlink or replace a match.
+
+From Books, select one book and choose **Add selected books → Linked audiobooks**, or use **Linked audiobooks** in the desktop details panel. Search for a recording, select it and confirm **Link**. Use **Listen** to open the recording. From **Match ebook**, choose **Read linked book** to open the ebook. Each audiobook file retains its own serial, and the SQLite export lists its ebook under `LinkedBookSerial`.
 
 Links are local and keep reading and listening positions independent. Moving files can break links. Classic, DRM-free MOBI books with uncompressed or PalmDOC text open in the reflowable reader. KF8-only and Huff/CDIC editions are unsupported. MOBI formatting and internal links may differ from the original. PDFs retain their page layout and support zoom, page navigation and automatic page resume. Metadata extraction is best effort, with filename fallback for missing, encrypted or unsupported metadata. Language and abridgment warnings depend on available tags and wording.
 
