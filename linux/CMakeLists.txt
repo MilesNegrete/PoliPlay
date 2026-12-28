@@ -72,6 +72,10 @@ set_target_properties(${BINARY_NAME}
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+# Allow a local shared-libmpv SDK when system development headers are absent.
+if(NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/mpv/lib/pkgconfig/mpv.pc")
+  list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/.local/mpv")
+endif()
 include(flutter/generated_plugins.cmake)
 
 

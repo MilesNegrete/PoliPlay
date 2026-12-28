@@ -58,7 +58,7 @@ Open **Video** and select a file. Use the timeline to seek, the fullscreen butto
 
 Use Flutter 3.50.3 (which includes Dart 3.14.3) to match the project's lockfile. Run `flutter pub get --enforce-lockfile` from the project root.
 
-- On Linux, run `flutter run -d linux`.
+- On Linux, install the mpv development package (`libmpv-dev` on Debian and Ubuntu) and verify it with `pkg-config --modversion mpv`. Then run `flutter run -d linux`. If you use a local shared mpv SDK, CMake also checks `linux/.local/mpv/lib/pkgconfig/mpv.pc`. Keep its matching headers and library under that SDK prefix. The local SDK is excluded from Git.
 - On Windows, install Visual Studio's **Desktop development with C++** workload and a Windows SDK. Run `flutter run -d windows` or build with `flutter build windows --release`.
 - On macOS, install full Xcode, open it to complete setup, and check `flutter doctor -v`. Run `flutter run -d macos`. Use `flutter build macos --release` for a release build.
 - For Android, install the Android SDK and accept its licenses with `flutter doctor --android-licenses`. Run `flutter build apk --debug` to build `build/app/outputs/flutter-apk/app-debug.apk`, or use `flutter run` with an Android device or emulator.
