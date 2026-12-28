@@ -1,0 +1,41 @@
+# PoliPlay Privacy Policy
+
+**Effective December 23, 2026**
+
+Miles Negrete develops PoliPlay, an offline library, media player and note-taking app. You can use it without an account. PoliPlay does not send your library, notes or usage history to the developer automatically. It does not sell personal data, display ads or use advertising trackers.
+
+## Files you choose
+
+PoliPlay reads files you open and scans folders you select, including their subfolders. It uses filenames, folder locations, document identifiers, cover images and media information to organize and display your books, photos, audio and video. It may cache copies of documents or artwork on your device so it can open them again.
+
+On Android, the app asks for ongoing read-only access to selected folders. You can skip this step and write notes without granting access. To stop scanning a folder and release its saved permission, go to **More options → Library folders → Remove**. This leaves your original files and notes in place. A file can still be accessible through another folder you selected.
+
+## Library and notes
+
+PoliPlay saves settings, shelves, metadata edits, playlists, queues, reading and playback positions, and daily reading counts on your device. It uses these records to restore your library, show activity and resume where you left off. Notes, highlights, quotations and passage links are stored locally in Markdown files and a searchable index.
+
+When you play audio, Android can show playback controls and media information such as the track title on the lock screen and connected devices. Your device settings control what others can see.
+
+## Diagnostics and support
+
+PoliPlay keeps the most recent scan result and duration and up to ten recent issue categories with timestamps. **More options → Diagnostics** shows this history alongside the app version, device model and operating system where available, screen and display settings, and library counts. The report excludes filenames, paths, note text and unique device identifiers.
+
+PoliPlay does not automatically upload reports. You decide whether to copy, save or share a report. If you email the developer, the developer receives your email address, message and any attachments you include and uses them to respond and investigate the issue. Send only what is necessary. You can ask the developer to delete your correspondence using the address below.
+
+## Exports, links and other services
+
+A library catalog export can include private titles, file locations, note titles, authors and other metadata. Review exports before sharing them. Copying a report puts it on your device clipboard. When you share or export information, the apps, storage providers and recipients you choose can receive it.
+
+Opening an external link passes its address to your browser or another app. A file provider may download a file you select from cloud storage. Your operating system may back up or transfer app data according to your settings. These services handle information under their own privacy policies.
+
+## Storage, security and deletion
+
+On Android, PoliPlay uses app-specific storage and the operating system’s access controls. It does not add a separate password or encryption layer to notes or exports. Protect your device and any copies you make.
+
+Local records generally remain until you delete them or clear the app’s storage. Removing a folder can leave cached files, preferences, notes and progress records. In **Diagnostics**, choose **Clear history** to erase the scan and issue history. Android’s **Clear cache** removes temporary app files.
+
+To erase all local PoliPlay data on Android, open **Settings → Apps → PoliPlay → Storage** and choose **Clear storage** or **Clear data**. This also erases locally saved notes and progress. Save anything you want to keep first. Removing the app also removes its app-specific Android storage. Delete separate exports, backups and shared copies through the services or locations where you saved them.
+
+## Privacy questions
+
+Contact Miles Negrete at [milesnegrete@gmail.com](mailto:milesnegrete@gmail.com) about this policy or a privacy request. The developer cannot access or erase files stored only on your device.
