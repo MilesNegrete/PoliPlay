@@ -240,22 +240,16 @@ class _NotesLibraryState extends State<NotesLibrary> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: display.palette.card,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: (display.enabled
-                      ? Colors.black
-                      : const Color(0xFFECEDE8)),
-                ),
+                border: Border.all(color: display.palette.line),
               ),
               child: Column(
                 children: [
                   Icon(
                     Icons.edit_note_rounded,
                     size: 36,
-                    color: (display.enabled
-                        ? Colors.black
-                        : const Color(0xFF858B85)),
+                    color: display.palette.muted,
                   ),
                   const SizedBox(height: 16),
                   const Text(
@@ -267,9 +261,7 @@ class _NotesLibraryState extends State<NotesLibrary> {
                     'Create a note here or highlight a passage in a book. Both will appear here.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: (display.enabled
-                          ? Colors.black
-                          : const Color(0xFF858B85)),
+                      color: display.palette.muted,
                       fontSize: 13,
                     ),
                   ),
@@ -278,7 +270,7 @@ class _NotesLibraryState extends State<NotesLibrary> {
             );
           }
           return Material(
-            color: Colors.white,
+            color: display.palette.card,
             borderRadius: BorderRadius.circular(16),
             clipBehavior: Clip.antiAlias,
             child: Column(
@@ -301,12 +293,12 @@ class _NotesLibraryState extends State<NotesLibrary> {
                           vertical: 6,
                         ),
                         leading: CircleAvatar(
-                          backgroundColor: const Color(0xffedf6df),
+                          backgroundColor: display.palette.wash,
                           child: Icon(
                             entry.fromBook
                                 ? Icons.menu_book_rounded
                                 : Icons.description_outlined,
-                            color: const Color(0xff47652c),
+                            color: display.palette.accentInk,
                           ),
                         ),
                         title: Text(

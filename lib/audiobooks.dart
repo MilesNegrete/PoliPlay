@@ -193,7 +193,7 @@ class BookPlayer extends ChangeNotifier {
     final token = ++_generation;
     book = value;
     _pauseRequested = false;
-    queue?.suspendForBook();
+    queue?.suspendForBook(this);
     channel.setMethodCallHandler(_event);
     final mark = shelf.resume(value);
     index = mark.index;
@@ -288,9 +288,9 @@ class BookPlayer extends ChangeNotifier {
         'path': f.path,
         'title': book!.title,
         'restore': true,
-        'volume': 1.0,
+        'volume': queue?.volume ?? 1.0,
         'loop': false,
-        'muted': false,
+        'muted': queue?.muted ?? false,
         'speed': shelf.speed,
       });
       for (

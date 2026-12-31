@@ -9,12 +9,6 @@ import 'epub_scanner.dart';
 import 'match_dialog.dart';
 import 'media_scanner.dart';
 
-String _time(int ms) {
-  final d = Duration(milliseconds: ms);
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${d.inHours > 0 ? '${d.inHours}:' : ''}${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
-}
-
 class AudiobookView extends StatefulWidget {
   const AudiobookView({
     super.key,
@@ -145,12 +139,6 @@ class _AudiobookViewState extends State<AudiobookView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListenableBuilder(
-          listenable: player,
-          builder: (_, _) => player.book == null
-              ? const SizedBox.shrink()
-              : _Controls(player: player),
-        ),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -160,9 +148,7 @@ class _AudiobookViewState extends State<AudiobookView> {
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
-                color: (display.enabled
-                    ? Colors.black
-                    : const Color(0xFF18201D)),
+                color: display.palette.ink,
               ),
             ),
             TextButton.icon(
@@ -178,22 +164,16 @@ class _AudiobookViewState extends State<AudiobookView> {
             margin: const EdgeInsets.only(top: 18),
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: display.palette.card,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: (display.enabled
-                    ? Colors.black
-                    : const Color(0xFFECEDE8)),
-              ),
+              border: Border.all(color: display.palette.line),
             ),
             child: Column(
               children: [
                 Icon(
                   Icons.headphones_rounded,
                   size: 36,
-                  color: (display.enabled
-                      ? Colors.black
-                      : const Color(0xFF858B85)),
+                  color: display.palette.muted,
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -201,21 +181,14 @@ class _AudiobookViewState extends State<AudiobookView> {
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
-                    color: (display.enabled
-                        ? Colors.black
-                        : const Color(0xFF18201D)),
+                    color: display.palette.ink,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Scan M4B files or a folder named Audiobooks. Keep each multi-file book in its own subfolder, or use Classify audio to move recordings from Music.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: (display.enabled
-                        ? Colors.black
-                        : const Color(0xFF858B85)),
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: display.palette.muted, fontSize: 13),
                 ),
               ],
             ),
@@ -224,24 +197,16 @@ class _AudiobookViewState extends State<AudiobookView> {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Material(
-              color: Colors.white,
+              color: display.palette.card,
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
-                onTap: () {
-                  if (player.book?.id != book.id || player.error != null) {
-                    widget.onStart(book);
-                  }
-                },
+                onTap: () => widget.onStart(book),
                 child: Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: (display.enabled
-                          ? Colors.black
-                          : const Color(0xFFECEDE8)),
-                    ),
+                    border: Border.all(color: display.palette.line),
                   ),
                   child: Row(
                     children: [
@@ -269,9 +234,7 @@ class _AudiobookViewState extends State<AudiobookView> {
                             Text(
                               '${book.files.length} ${book.files.length == 1 ? 'file' : 'files'}',
                               style: TextStyle(
-                                color: (display.enabled
-                                    ? Colors.black
-                                    : const Color(0xFF858B85)),
+                                color: display.palette.muted,
                                 fontSize: 12,
                               ),
                             ),
@@ -310,198 +273,6 @@ class _AudiobookViewState extends State<AudiobookView> {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _Controls extends StatelessWidget {
-  const _Controls({required this.player});
-  final BookPlayer player;
-
-  Widget _menu<T>(
-    String label,
-    List<T> options,
-    String Function(T) text,
-    ValueChanged<T> choose,
-  ) => PopupMenuButton<T>(
-    onSelected: choose,
-    itemBuilder: (_) => [
-      for (final value in options)
-        PopupMenuItem(value: value, child: Text(text(value))),
-    ],
-    child: Chip(label: Text(label)),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final p = player, s = p.shelf;
-    final c = p.chapters[p.chapter];
-    final span = p.chapterEnd - c.start;
-    final left = p.deadline?.difference(DateTime.now()).inMilliseconds;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(
-            color: (display.enabled ? Colors.black : const Color(0xFFECEDE8)),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      p.book!.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close audiobook',
-                    onPressed: () {
-                      p.close();
-                      p.queue?.resumeMusic();
-                    },
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-              if (p.error != null) ...[
-                Text('Could not play this recording. ${p.error}'),
-                TextButton(
-                  onPressed: () => p.start(p.book!),
-                  child: const Text('Retry'),
-                ),
-              ] else if (p.busy)
-                const LinearProgressIndicator()
-              else ...[
-                if (p.total > 0) ...[
-                  Text(
-                    'Book  ${_time(p.elapsed)} / ${_time(p.total)}  ·  ${_time(p.remaining)} left',
-                  ),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: (p.elapsed / p.total).clamp(0, 1),
-                  ),
-                ] else
-                  Text('File ${p.index + 1} of ${p.markers.length}'),
-                const SizedBox(height: 14),
-                Text(c.title, style: Theme.of(context).textTheme.titleMedium),
-                if (span > 0) ...[
-                  Text(
-                    'Chapter  ${_time(p.position - c.start)} / ${_time(span)}',
-                  ),
-                  Slider(
-                    value: p.position.clamp(c.start, p.chapterEnd).toDouble(),
-                    min: c.start.toDouble(),
-                    max: p.chapterEnd.toDouble(),
-                    onChanged: (v) => p.seek(p.index, v.round()),
-                  ),
-                ],
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    IconButton(
-                      tooltip: 'Previous chapter',
-                      onPressed: () => p.navigate(-1),
-                      icon: const Icon(Icons.skip_previous),
-                    ),
-                    IconButton(
-                      tooltip: 'Back ${s.back} seconds',
-                      onPressed: () => p.skip(-1000 * s.back),
-                      icon: const Icon(Icons.replay),
-                    ),
-                    FilledButton(
-                      onPressed: () {
-                        if (!p.playing &&
-                            p.index == p.durations.length - 1 &&
-                            p.position >= p.durations.last &&
-                            p.position > 0) {
-                          p.startFromBeginning();
-                          return;
-                        }
-                        p.command(p.playing ? 'pause' : 'play');
-                      },
-                      child: Icon(p.playing ? Icons.pause : Icons.play_arrow),
-                    ),
-                    IconButton(
-                      tooltip: 'Forward ${s.forward} seconds',
-                      onPressed: () => p.skip(1000 * s.forward),
-                      icon: const Icon(Icons.forward),
-                    ),
-                    IconButton(
-                      tooltip: 'Next chapter',
-                      onPressed:
-                          p.chapter + 1 == p.chapters.length &&
-                              p.index + 1 == p.markers.length
-                          ? null
-                          : () => p.navigate(1),
-                      icon: const Icon(Icons.skip_next),
-                    ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    _menu<double>(
-                      '${s.speed}×',
-                      [.5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3],
-                      (v) => '$v×',
-                      (v) {
-                        s.speed = v;
-                        s.save();
-                        p.command('speed', {'speed': v});
-                      },
-                    ),
-                    for (final back in [true, false])
-                      _menu<int>(
-                        '${back ? '−' : '+'}${back ? s.back : s.forward}s',
-                        [5, 10, 15, 20, 30, 45, 60],
-                        (v) => '$v seconds',
-                        (v) {
-                          p.configureSkip(back, v);
-                        },
-                      ),
-                    _menu<int>(
-                      left == null
-                          ? 'Sleep timer'
-                          : display.enabled
-                          ? 'Sleep ${(left.clamp(0, 86400000) / 60000).ceil()} min'
-                          : 'Sleep ${_time(left.clamp(0, 86400000))}',
-                      [0, 5, 10, 15, 30, 45, 60, 90],
-                      (v) => v == 0 ? 'Off' : '$v minutes',
-                      (v) => v == 0
-                          ? p.cancelSleep()
-                          : p.sleep(Duration(minutes: v)),
-                    ),
-                  ],
-                ),
-                ExpansionTile(
-                  key: PageStorageKey('chapters:${p.book!.id}'),
-                  title: const Text('Chapters'),
-                  children: [
-                    for (int i = 0; i < p.markers.length; i++)
-                      for (final marker in p.markers[i])
-                        ListTile(
-                          selected: i == p.index && marker == c,
-                          title: Text(marker.title),
-                          trailing: Text(_time(marker.start)),
-                          onTap: () => p.seek(i, marker.start),
-                        ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

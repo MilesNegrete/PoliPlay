@@ -213,6 +213,9 @@ class _DeviceSetupState extends State<DeviceSetup> {
         title: Text('High contrast and reduced motion are on for E Ink.'),
       )
     else ...[
+      menu('Color mode', display.colorMode, {
+        for (final mode in ColorMode.values) mode: mode.label,
+      }, (v) => display.colorMode = v),
       toggle(DeviceOption.contrast, 'High contrast'),
       toggle(DeviceOption.motion, 'Reduce motion'),
     ],

@@ -1,3 +1,5 @@
+import 'auto_sync.dart';
+import 'pair_store.dart';
 import 'progress_sync.dart';
 import 'sync_users.dart';
 import 'wifi_page.dart';
@@ -54,9 +56,13 @@ Future<void> main(List<String> args) async {
   runApp(PoliPlayApp(initialFile: Platform.isLinux ? args.firstOrNull : null));
 }
 
-Color get _ink => display.contrast ? Colors.black : const Color(0xFF18201D);
-Color get _muted => display.contrast ? Colors.black : const Color(0xFF858B85);
-Color get _paper => display.contrast ? Colors.white : const Color(0xFFF7F7F3);
+Color get _ink => display.palette.ink;
+Color get _muted => display.palette.muted;
+Color get _paper => display.palette.paper;
+Color get _card => display.palette.card;
+Color get _line => display.palette.line;
+Color get _accentInk => display.palette.accentInk;
+Color get _wash => display.palette.wash;
 
 class PoliPlayApp extends StatelessWidget {
   const PoliPlayApp({super.key, this.initialFile});
@@ -106,27 +112,12 @@ class PoliPlayApp extends StatelessWidget {
         title: 'PoliPlay',
         localizationsDelegates: const [videoLocalizations],
         debugShowCheckedModeBanner: false,
-        theme: display.contrast
-            ? inkTheme()
-            : ThemeData(
-                useMaterial3: true,
-                scaffoldBackgroundColor: _paper,
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: const Color(0xFFB9EF6A),
-                  brightness: Brightness.light,
-                ),
-                fontFamily: 'Arial',
-                cardTheme: const CardThemeData(
-                  color: Colors.white,
-                  elevation: 0,
-                  margin: EdgeInsets.zero,
-                ),
-                dividerColor: const Color(0xFFECEDE8),
-              ),
+        theme: appTheme(),
         home:
             Platform.isLinux ||
                 Platform.isWindows ||
                 Platform.isAndroid ||
+                Platform.isIOS ||
                 Platform.isMacOS
             ? MusicShell(
                 builder: (queue) =>
@@ -681,6 +672,7 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _folderLife = AppLifecycleListener(
       onResume: () {
+        unawaited(_sync?.tick());
         if (!_isLoadingLibrary && !_isScanning && !_isPickingFolder) {
           unawaited(_refreshFolderAccess());
         }
@@ -690,6 +682,7 @@ class _HomePageState extends State<HomePage> {
     unawaited(_historyReady);
     _restoreLibrary().then((_) async {
       if (!mounted) return;
+      unawaited(_initializeSync());
       final d = display.device;
       if (Platform.isAndroid && !d.complete) {
         await _setup();
@@ -714,6 +707,7 @@ class _HomePageState extends State<HomePage> {
       _incoming.setMethodCallHandler(null);
     }
     _search.dispose();
+    _sync?.dispose();
     _folderLife?.dispose();
     widget.queue?.removeListener(_trackChanged);
     _player.dispose();
@@ -1591,6 +1585,7 @@ class _HomePageState extends State<HomePage> {
       if (mounted) widget.queue?.setReading(false);
     }
     await _refreshReaderStats();
+    unawaited(_sync?.tick());
     if (mounted && advance == true && next != null) await _openBook(next!);
   }
 
@@ -1680,12 +1675,15 @@ class _HomePageState extends State<HomePage> {
     );
     if (!mounted || audio == null) return;
     _selectNav(_Section.audiobooks);
-    if (_player.book?.id != audio.id || _player.error != null) {
-      await _startBook(audio);
-    }
+    await _startBook(audio);
   }
 
   Future<void> _startBook(AudioBook book) async {
+    if (_player.book?.id == book.id && _player.error == null) {
+      final queue = widget.queue;
+      if (queue != null && !queue.fullScreen) queue.toggleFullScreen();
+      return;
+    }
     final mark = _shelf.resume(book);
     if (Platform.isAndroid && (mark.index > 0 || mark.offset > 0)) {
       final resume = await chooseResume(
@@ -1783,6 +1781,7 @@ class _HomePageState extends State<HomePage> {
       );
       await Navigator.of(context, rootNavigator: true).push(route);
       await route.completed;
+      unawaited(_sync?.tick());
       if (mounted) setState(() {});
       return;
     }
@@ -1880,7 +1879,7 @@ class _HomePageState extends State<HomePage> {
             .books(_mediaFiles)
             .where((b) => b.id == selected.path)
             .firstOrNull;
-        if (book != null && _player.book?.id != book.id) {
+        if (book != null) {
           await _startBook(book);
         }
         break;
@@ -1904,6 +1903,43 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  AutoSync? _sync;
+  Future<void>? _syncStarting;
+  Future<void> _initializeSync() => _syncStarting ??= _restoreSync();
+
+  Future<void> _restoreSync() async {
+    try {
+      await _historyReady;
+      final users = SyncUsers(await _libraryStore.syncUsersFile());
+      await users.load();
+      final store = PairStore(await _libraryStore.pairFile());
+      await store.load();
+      if (!mounted) return;
+      final cache = ProgressCache();
+      final service = AutoSync(
+        users,
+        store,
+        () => ProgressSync(
+          editions,
+          _mediaFiles.where((f) => f.kind == MediaKind.video).toList(),
+          _readerStateStore,
+          _history,
+          (f) => mediaPrefix(f, org.data['video:${f.path}']),
+          cache: cache,
+        ),
+        () {
+          if (!mounted) return;
+          EpubReaderPage.clearRecent();
+          unawaited(_refreshReaderStats());
+        },
+      );
+      _sync = service;
+      unawaited(service.start());
+    } catch (_) {
+      _syncStarting = null;
+    }
+  }
+
   Future<void> _wifiSync() async {
     if (_isScanning || _isLoadingLibrary || transferring) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1913,30 +1949,17 @@ class _HomePageState extends State<HomePage> {
       );
       return;
     }
-    await _historyReady;
-    try {
-      final users = SyncUsers(await _libraryStore.syncUsersFile());
-      await users.load();
-      if (!mounted) return;
-      final progress = ProgressSync(
-        editions,
-        _mediaFiles.where((f) => f.kind == MediaKind.video).toList(),
-        _readerStateStore,
-        _history,
-        (f) => mediaPrefix(f, org.data['video:${f.path}']),
+    await _initializeSync();
+    if (!mounted) return;
+    final sync = _sync;
+    if (sync == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to load local sync settings.')),
       );
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(builder: (_) => WifiPage(users, progress)),
-      );
-      EpubReaderPage.clearRecent();
-      await _refreshReaderStats();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to load local sync settings.')),
-        );
-      }
+      return;
     }
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => WifiPage(sync)));
   }
 
   bool transferring = false;
@@ -2638,21 +2661,11 @@ class _HomeDashboard extends StatelessWidget {
         children: [
           for (final section in browse)
             ActionChip(
-              avatar: Icon(
-                section.$2,
-                size: 18,
-                color: (display.contrast
-                    ? Colors.black
-                    : const Color(0xFF456326)),
-              ),
+              avatar: Icon(section.$2, size: 18, color: _accentInk),
               label: Text(section.$1),
               onPressed: () => onOpenSection(section.$1),
-              backgroundColor: Colors.white,
-              side: BorderSide(
-                color: (display.contrast
-                    ? Colors.black
-                    : const Color(0xFFECEDE8)),
-              ),
+              backgroundColor: _card,
+              side: BorderSide(color: _line),
             ),
         ],
       ),
@@ -2688,24 +2701,16 @@ class _StatCard extends StatelessWidget {
     constraints: const BoxConstraints(minHeight: 145),
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: _card,
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: (display.contrast ? Colors.black : const Color(0xFFECEDE8)),
-      ),
+      border: Border.all(color: _line),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(
-              icon,
-              size: 18,
-              color: (display.contrast
-                  ? Colors.black
-                  : const Color(0xFF617E3E)),
-            ),
+            Icon(icon, size: 18, color: _accentInk),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -2775,11 +2780,9 @@ class _ContinueCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _card,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: (display.contrast ? Colors.black : const Color(0xFFECEDE8)),
-        ),
+        border: Border.all(color: _line),
       ),
       child: LayoutBuilder(
         builder: (context, limits) {
@@ -2796,7 +2799,7 @@ class _ContinueCard extends StatelessWidget {
             label: Text(media == null ? 'Scan folder' : 'Continue'),
             style: FilledButton.styleFrom(
               backgroundColor: _ink,
-              foregroundColor: Colors.white,
+              foregroundColor: _paper,
             ),
           );
           final details = Row(
@@ -2808,18 +2811,10 @@ class _ContinueCard extends StatelessWidget {
                   width: 54,
                   height: 54,
                   decoration: BoxDecoration(
-                    color: (display.contrast
-                        ? Colors.white
-                        : const Color(0xFFEFF8E2)),
+                    color: _wash,
                     borderRadius: BorderRadius.circular(15),
                   ),
-                  child: Icon(
-                    icon,
-                    color: (display.contrast
-                        ? Colors.black
-                        : const Color(0xFF617E3E)),
-                    size: 27,
-                  ),
+                  child: Icon(icon, color: _accentInk, size: 27),
                 ),
               const SizedBox(width: 15),
               Expanded(
@@ -2883,12 +2878,8 @@ class _SideNavigation extends StatelessWidget {
     width: 228,
     padding: const EdgeInsets.fromLTRB(18, 25, 14, 20),
     decoration: BoxDecoration(
-      color: (display.contrast ? Colors.white : const Color(0xFFFBFBF8)),
-      border: Border(
-        right: BorderSide(
-          color: (display.contrast ? Colors.black : const Color(0xFFECEDE8)),
-        ),
-      ),
+      color: display.palette.sidebar,
+      border: Border(right: BorderSide(color: _line)),
     ),
     child: ListView(
       primary: false,
@@ -2954,7 +2945,7 @@ class _NavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: selected
-        ? (display.contrast ? const Color(0xffcccccc) : const Color(0xFFEFF8E2))
+        ? (display.contrast ? const Color(0xffcccccc) : _wash)
         : Colors.transparent,
     borderRadius: BorderRadius.circular(12),
     child: InkWell(
@@ -2964,13 +2955,7 @@ class _NavButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         child: Row(
           children: [
-            Icon(
-              item.icon,
-              size: 19,
-              color: selected
-                  ? (display.contrast ? Colors.black : const Color(0xFF456326))
-                  : _muted,
-            ),
+            Icon(item.icon, size: 19, color: selected ? _accentInk : _muted),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -2978,7 +2963,7 @@ class _NavButton extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? _ink : const Color(0xFF606660),
+                  color: selected ? _ink : display.palette.soft,
                 ),
               ),
             ),
@@ -3047,11 +3032,7 @@ class _TopBar extends StatelessWidget {
     padding: EdgeInsets.symmetric(horizontal: compact ? 18 : 38),
     decoration: BoxDecoration(
       color: _paper,
-      border: Border(
-        bottom: BorderSide(
-          color: (display.contrast ? Colors.black : const Color(0xFFE9EAE5)),
-        ),
-      ),
+      border: Border(bottom: BorderSide(color: display.palette.barLine)),
     ),
     child: Row(
       children: [
@@ -3145,11 +3126,9 @@ class _EmptyLibrary extends StatelessWidget {
     width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 64),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: _card,
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(
-        color: (display.contrast ? Colors.black : const Color(0xFFECEDE8)),
-      ),
+      border: Border.all(color: _line),
     ),
     child: Column(
       children: [
@@ -3376,7 +3355,7 @@ class _BookList extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Material(
-              color: Colors.white,
+              color: _card,
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
@@ -3387,11 +3366,7 @@ class _BookList extends StatelessWidget {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: (display.contrast
-                          ? Colors.black
-                          : const Color(0xFFECEDE8)),
-                    ),
+                    border: Border.all(color: _line),
                   ),
                   child: Row(
                     children: [
@@ -3571,7 +3546,7 @@ class _PhotoGrid extends StatelessWidget {
                     {'Title': photo.name},
                     prefix: 'O',
                     child: Material(
-                      color: Colors.white,
+                      color: _card,
                       borderRadius: BorderRadius.circular(14),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
@@ -3585,9 +3560,7 @@ class _PhotoGrid extends StatelessWidget {
                                   fit: BoxFit.cover,
                                   thumbnail: true,
                                   unavailable: ColoredBox(
-                                    color: (display.contrast
-                                        ? Colors.black
-                                        : const Color(0xFFECEDE8)),
+                                    color: _line,
                                     child: Center(
                                       child: Icon(
                                         Icons.broken_image_outlined,
@@ -3639,9 +3612,9 @@ class PhotoViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF101210),
+    backgroundColor: display.playerColor,
     appBar: AppBar(
-      backgroundColor: const Color(0xFF101210),
+      backgroundColor: display.playerColor,
       foregroundColor: Colors.white,
       title: Text(photo.name, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
@@ -3830,7 +3803,7 @@ class _MediaFileList extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.only(bottom: 9),
             child: Material(
-              color: Colors.white,
+              color: _card,
               borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 onTap: () => onOpen(file),
@@ -3839,11 +3812,7 @@ class _MediaFileList extends StatelessWidget {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: (display.contrast
-                          ? Colors.black
-                          : const Color(0xFFECEDE8)),
-                    ),
+                    border: Border.all(color: _line),
                   ),
                   child: Row(
                     children: [

@@ -1,57 +1,56 @@
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:zxing2/qrcode.dart' as zx;
 
-import 'progress_sync.dart';
-import 'sync_users.dart';
+import 'auto_sync.dart';
 import 'wifi_sync.dart';
 
+String readPairImage(String path) {
+  final image = img.decodeImage(File(path).readAsBytesSync())!;
+  final source = zx.RGBLuminanceSource(
+    image.width,
+    image.height,
+    image
+        .convert(numChannels: 4)
+        .getBytes(order: img.ChannelOrder.abgr)
+        .buffer
+        .asInt32List(),
+  );
+  return zx.QRCodeReader()
+      .decode(zx.BinaryBitmap(zx.HybridBinarizer(source)))
+      .text;
+}
+
 class WifiPage extends StatefulWidget {
-  const WifiPage(this.users, this.progress, {super.key});
-  final SyncUsers users;
-  final ProgressSync progress;
+  const WifiPage(this.sync, {super.key});
+  final AutoSync sync;
   @override
   State<WifiPage> createState() => _WifiPageState();
 }
 
-class _WifiPageState extends State<WifiPage> with WidgetsBindingObserver {
-  final user = TextEditingController(),
-      password = TextEditingController(),
-      address = TextEditingController(),
-      code = TextEditingController();
-  WifiHost? host;
+class _WifiPageState extends State<WifiPage> {
+  AutoSync get sync => widget.sync;
+  final user = TextEditingController(), password = TextEditingController();
   bool hosting = false, busy = false;
-  String status = '';
-  List<String> devices = [], addresses = [];
+  String error = '';
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      if (host != null) stop();
-    }
-  }
-
-  void stop() {
-    host?.close();
-    setState(() {
-      host = null;
-      status = 'Sharing stopped.';
-    });
+    hosting = sync.store.devices.isNotEmpty;
+    user.text = sync.users.names.firstOrNull ?? '';
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    host?.close();
-    for (final c in [user, password, address, code]) {
-      c.dispose();
-    }
+    if (sync.code != null) sync.cancelInvite();
+    user.dispose();
+    password.dispose();
     super.dispose();
   }
 
@@ -59,77 +58,63 @@ class _WifiPageState extends State<WifiPage> with WidgetsBindingObserver {
     if (busy) return;
     setState(() {
       busy = true;
-      status = '';
+      error = '';
     });
     try {
       await task();
     } on FormatException catch (e) {
-      status = e.message;
-    } on HandshakeException {
-      status = 'Could not verify the host. Check its code and try again.';
+      error = e.message;
+    } on SocketException catch (e) {
+      error =
+          'Cannot start sharing. ${e.osError?.message ?? e.message}. Check for another running copy of PoliPlay.';
     } catch (_) {
-      status = 'Could not complete the operation. Check local network access, the host and your connection.';
+      error = 'Could not complete pairing. Check the QR code, network and device permissions.';
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> share() async {
-    try {
-      addresses = await localAddresses();
-    } on SocketException {
-      addresses = [];
+  Future<void> scan(bool camera) async {
+    String? raw;
+    if (camera) {
+      raw = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(builder: (_) => const _Scanner()),
+      );
+    } else {
+      final file = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png'],
+      );
+      final path = file?.files.single.path;
+      if (path != null) raw = await Isolate.run(() => readPairImage(path));
     }
-    if (!mounted) return;
-    final server = WifiHost(widget.users, widget.progress, (message) {
-      if (mounted && host != null) setState(() => status = message);
-    });
-    host = server;
-    try {
-      await server.start();
-    } catch (error) {
-      server.close();
-      host = null;
-      status = switch (error) {
-        SocketException e =>
-          'Sharing could not start on TCP port 42836. ${e.osError?.message ?? e.message}. Check for another running copy of PoliPlay.',
-        TlsException _ => 'Could not set up the encrypted connection. Stop sharing and try again.',
-        _ =>
-          'Could not start sharing (${error.runtimeType}). No verification code was issued.',
-      };
-    }
+    if (!mounted || raw == null) return;
+    await sync.tick(scan: PairCode.parse(raw));
   }
 
-  Future<void> sync() async {
+  Future<void> invite() async {
+    final name = user.text.trim();
     final secret = password.text;
     password.clear();
-    final (here, there) = await joinHost(
-      address.text.trim(),
-      code.text,
-      user.text.trim(),
-      secret,
-      widget.progress,
-    );
-    status = 'Synced. Updated $here positions here and $there on the host.';
+    if (!sync.users.names.contains(name)) await sync.users.add(name, secret);
+    if (!mounted) return;
+    final service = sync;
+    await service.invite(name, secret);
+    if (!mounted) service.cancelInvite();
   }
 
-  Widget field(TextEditingController c, String label, {bool secret = false}) =>
-      TextField(
-        controller: c,
-        enabled: !busy,
-        obscureText: secret,
-        autocorrect: false,
-        enableSuggestions: false,
-        decoration: InputDecoration(labelText: label),
-      );
-
   @override
-  Widget build(BuildContext context) {
-    final server = host;
-    final users = widget.users;
-    return PopScope(
-      canPop: !busy,
-      child: Scaffold(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: sync,
+    builder: (context, _) {
+      final store = sync.store;
+      final blocked = busy || sync.busy;
+      final join = store.joined;
+      final qr = sync.code;
+      final names = sync.users.names;
+      final existing = names.contains(user.text.trim());
+      return Scaffold(
         appBar: AppBar(title: const Text('Wi-Fi progress sync')),
         body: SafeArea(
           child: Center(
@@ -138,200 +123,240 @@ class _WifiPageState extends State<WifiPage> with WidgetsBindingObserver {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  if (server == null)
+                  if (qr != null) ...[
+                    Text(
+                      'Scan to pair',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
                     const Text(
-                      'Connect both devices to the same trusted Wi-Fi. Sync keeps the farther reading or video position for each matching file. Media files and notes stay on this device.',
+                      'On the other device, open Wi-Fi progress sync and choose Scan QR code. Keep this code private.',
                     ),
-                  if (hosting && status.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(status),
+                    Center(
+                      child: QrImageView(
+                        data: qr.encode(),
+                        size: 320,
+                        padding: const EdgeInsets.all(28),
+                        backgroundColor: Colors.white,
+                      ),
                     ),
-                  const SizedBox(height: 16),
-                  if (server == null) ...[
+                    OutlinedButton(
+                      onPressed: sync.cancelInvite,
+                      child: const Text('Cancel pairing'),
+                    ),
+                  ] else ...[
+                    const Text(
+                      'Pair once on trusted Wi-Fi. While both apps are running, they sync the farther reading and video positions. Files and notes stay local.',
+                    ),
+                    if (sync.remembered) ...[
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Automatic sync'),
+                        subtitle: const Text(
+                          'On startup, resume and every minute while running',
+                        ),
+                        value: store.enabled,
+                        onChanged: blocked
+                            ? null
+                            : (v) => run(() => sync.pause(!v)),
+                      ),
+                      if (join != null)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.computer),
+                          title: Text('Host · ${join['ip']}'),
+                          trailing: TextButton(
+                            onPressed: blocked
+                                ? null
+                                : () => run(sync.forgetHost),
+                            child: const Text('Forget'),
+                          ),
+                        ),
+                      for (final d in store.devices.entries)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.devices),
+                          title: Text(d.value['label']),
+                          subtitle: Text(d.value['user']),
+                          trailing: TextButton(
+                            onPressed: blocked
+                                ? null
+                                : () => run(() => sync.forget(d.key)),
+                            child: const Text('Revoke'),
+                          ),
+                        ),
+                      if (join != null && store.enabled)
+                        OutlinedButton(
+                          onPressed: blocked
+                              ? null
+                              : () => run(() => sync.tick()),
+                          child: const Text('Sync now'),
+                        ),
+                    ],
+                    const SizedBox(height: 16),
                     SegmentedButton<bool>(
                       segments: const [
                         ButtonSegment(value: false, label: Text('Join')),
                         ButtonSegment(value: true, label: Text('Host')),
                       ],
                       selected: {hosting},
-                      onSelectionChanged: busy
+                      onSelectionChanged: blocked
                           ? null
                           : (v) => setState(() {
                               hosting = v.first;
-                              status = '';
                               password.clear();
-                              user.clear();
+                              error = '';
                             }),
                     ),
                     const SizedBox(height: 16),
                     if (hosting) ...[
                       const Text(
-                        'Sync users can read and update this library’s progress while sharing is on. Use a separate password for each user.',
+                        'Enter a sync user and password to show a one-time QR code. A paired device can read and update this library’s progress automatically.',
                       ),
-                      for (final name in users.names)
-                        ListTile(
-                          title: Text(name),
-                          trailing: IconButton(
-                            tooltip: 'Remove user',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: busy
-                                ? null
-                                : () => run(() async {
-                                    final remove = await showDialog<bool>(
-                                      context: context,
-                                      builder: (ctx) => AlertDialog(
-                                        title: Text('Remove $name?'),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.pop(ctx),
-                                            child: const Text('Cancel'),
-                                          ),
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.pop(ctx, true),
-                                            child: const Text('Remove'),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                    if (remove == true) {
-                                      await users.remove(name);
-                                    }
-                                  }),
-                          ),
-                        ),
-                      if (users.names.isEmpty)
-                        const Text(
-                          'Add a sync user, then select Start sharing to see your 24-character verification code.',
-                        ),
-                      if (users.names.isNotEmpty)
-                        FilledButton(
-                          onPressed: busy ? null : () => run(share),
-                          child: const Text('Start sharing'),
-                        ),
-                      field(user, 'New username'),
-                      field(
-                        password,
-                        'New password (15–128 characters)',
-                        secret: true,
-                      ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => run(() async {
-                                await users.add(
-                                  user.text.trim(),
-                                  password.text,
-                                );
-                                if (mounted) {
-                                  password.clear();
-                                  user.clear();
-                                }
-                                status =
-                                    'User added. Start sharing when ready.';
-                              }),
-                        child: const Text('Add sync user'),
-                      ),
-                    ] else ...[
-                      const Text(
-                        'On the other device, choose Host, add a sync user and start sharing.',
-                      ),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.wifi),
-                        label: const Text('Find devices'),
-                        onPressed: busy
-                            ? null
-                            : () => run(() async {
-                                devices = await discoverHosts();
-                                if (devices.isEmpty) status = 'No hosts found. Enter the host address manually.';
-                              }),
-                      ),
-                      for (final ip in devices)
-                        ListTile(
-                          leading: const Icon(Icons.devices),
-                          title: Text(ip),
-                          onTap: busy
+                      TextField(
+                        controller: user,
+                        enabled: !blocked,
+                        autocorrect: false,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          labelText: 'Sync username',
+                          suffixIcon: names.isEmpty
                               ? null
-                              : () => setState(() => address.text = ip),
+                              : PopupMenuButton<String>(
+                                  onSelected: (value) => setState(() {
+                                    user.text = value;
+                                    password.clear();
+                                  }),
+                                  itemBuilder: (_) => [
+                                    for (final name in names)
+                                      PopupMenuItem(
+                                        value: name,
+                                        child: Text(name),
+                                      ),
+                                  ],
+                                ),
                         ),
-                      field(address, 'Host IPv4 address'),
-                      field(code, 'Verification code shown on host'),
-                      field(user, 'Sync username'),
-                      field(password, 'Sync password', secret: true),
-                      const SizedBox(height: 16),
+                      ),
+                      TextField(
+                        controller: password,
+                        enabled: !blocked,
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: existing
+                              ? 'Sync password'
+                              : 'New password (15–128 characters)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       FilledButton(
-                        onPressed: busy ? null : () => run(sync),
-                        child: const Text('Sync progress'),
+                        onPressed: blocked ? null : () => run(invite),
+                        child: Text(
+                          existing
+                              ? 'Show QR code'
+                              : 'Create user and show QR code',
+                        ),
+                      ),
+                      if (existing)
+                        TextButton(
+                          onPressed: blocked
+                              ? null
+                              : () => run(() async {
+                                  final name = user.text.trim();
+                                  final ok = await showDialog<bool>(
+                                    context: context,
+                                    builder: (ctx) => AlertDialog(
+                                      title: Text(
+                                        'Remove $name and revoke their devices?',
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () => Navigator.pop(ctx),
+                                          child: const Text('Cancel'),
+                                        ),
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(ctx, true),
+                                          child: const Text('Remove'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  if (ok == true) {
+                                    await sync.removeUser(name);
+                                    if (mounted) {
+                                      user.clear();
+                                      password.clear();
+                                    }
+                                  }
+                                }),
+                          child: const Text('Remove sync user'),
+                        ),
+                    ] else if (join == null) ...[
+                      const Text(
+                        'Choose Host on the other device. Only scan a code from a device you trust.',
+                      ),
+                      if (Platform.isAndroid ||
+                          Platform.isIOS ||
+                          Platform.isMacOS)
+                        FilledButton.icon(
+                          onPressed: blocked
+                              ? null
+                              : () => run(() => scan(true)),
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: const Text('Scan QR code'),
+                        ),
+                      OutlinedButton(
+                        onPressed: blocked
+                            ? null
+                            : () => run(() => scan(false)),
+                        child: const Text('Open QR image'),
                       ),
                     ],
-                  ] else if (!busy) ...[
-                    HostCode(server.pin),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Enter the code on the joining device. Keep this screen open.',
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Host IPv4 addresses',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    for (final ip in addresses) SelectableText(ip),
-                    if (addresses.isEmpty)
-                      const Text(
-                        'No local address found. Check your network connection.',
-                      ),
-                    const SizedBox(height: 16),
-                    if (!server.discoverable)
-                      const Text(
-                        'Discovery unavailable. Enter the address manually.',
-                      ),
-                    FilledButton(
-                      onPressed: stop,
-                      child: const Text('Stop sharing'),
-                    ),
                   ],
-                  if (busy) const LinearProgressIndicator(),
-                  if (!hosting && status.isNotEmpty)
+                  if (blocked) const LinearProgressIndicator(),
+                  if (error.isNotEmpty || sync.status.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      child: Text(status),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Text(error.isEmpty ? sync.status : error),
                     ),
                 ],
               ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 }
 
-class HostCode extends StatelessWidget {
-  const HostCode(this.pin, {super.key});
-  final String pin;
-
+class _Scanner extends StatefulWidget {
+  const _Scanner();
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Verification code (24 characters)',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          SelectableText(
-            RegExp('.{4}').allMatches(pin).map((m) => m[0]).join(' '),
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontFamily: 'monospace',
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
+  State<_Scanner> createState() => _ScannerState();
+}
+
+class _ScannerState extends State<_Scanner> {
+  bool done = false;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan QR code')),
+    body: MobileScanner(
+      errorBuilder: (_, _) => const Center(
+        child: Text(
+          'Camera unavailable. Allow camera access or open a QR image.',
+        ),
       ),
+      onDetect: (capture) {
+        if (done || !mounted) return;
+        for (final item in capture.barcodes) {
+          if (item.format == BarcodeFormat.qrCode && item.rawValue != null) {
+            done = true;
+            Navigator.pop(context, item.rawValue);
+            return;
+          }
+        }
+      },
     ),
   );
 }

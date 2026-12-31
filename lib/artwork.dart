@@ -249,7 +249,7 @@ class Artwork extends StatelessWidget {
   Widget _cover() {
     final video = kind == 'video', music = kind == 'music';
     final fallback = ColoredBox(
-      color: const Color(0xffe5ebdc),
+      color: display.palette.art,
       child: Center(
         child: placeholder != null
             ? Padding(
@@ -259,10 +259,10 @@ class Artwork extends StatelessWidget {
                   maxLines: 3,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xff38522a),
+                    color: display.palette.artInk,
                   ),
                 ),
               )
@@ -272,7 +272,7 @@ class Artwork extends StatelessWidget {
                     : music
                     ? Icons.music_note
                     : Icons.menu_book,
-                color: const Color(0xff527137),
+                color: display.palette.accentInk,
                 size: size * .48,
               ),
       ),
@@ -293,7 +293,7 @@ class Artwork extends StatelessWidget {
             return data == null || data.isEmpty
                 ? (snapshot.connectionState == ConnectionState.done
                       ? fallback
-                      : const ColoredBox(color: Color(0xffe5ebdc)))
+                      : ColoredBox(color: display.palette.art))
                 : Image.memory(
                     data,
                     fit: BoxFit.cover,
@@ -441,11 +441,13 @@ class StackedArtworkTile extends StatelessWidget {
                   child: CircleAvatar(
                     radius: 13,
                     backgroundColor: selected!
-                        ? const Color(0xff38522a)
-                        : Colors.white,
+                        ? display.palette.artInk
+                        : display.palette.card,
                     child: Icon(
                       selected! ? Icons.check : Icons.circle_outlined,
-                      color: selected! ? Colors.white : Colors.black54,
+                      color: selected!
+                          ? display.palette.card
+                          : display.palette.muted,
                       size: 19,
                     ),
                   ),
@@ -497,11 +499,13 @@ class ArtworkTile extends StatelessWidget {
                 child: CircleAvatar(
                   radius: 13,
                   backgroundColor: selected!
-                      ? const Color(0xff38522a)
-                      : Colors.white,
+                      ? display.palette.artInk
+                      : display.palette.card,
                   child: Icon(
                     selected! ? Icons.check : Icons.circle_outlined,
-                    color: selected! ? Colors.white : Colors.black54,
+                    color: selected!
+                        ? display.palette.card
+                        : display.palette.muted,
                     size: 19,
                   ),
                 ),

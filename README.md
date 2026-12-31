@@ -4,7 +4,7 @@ PoliPlay is a unified library for books, audiobooks, photos, videos, and music.
 
 ## Device setup
 
-Fresh Android installations offer five optional steps. Choose the display type and device features, adjust reading controls, select library sections and a starting section, then add folders or finish later. **More options → Settings → Device and Appearance** lets you change these choices or run setup again on Android. iOS uses the available window and supported hinge information automatically.
+Fresh Android installations offer five optional steps. Choose the display type and device features, adjust reading controls, select library sections and a starting section, then add folders or finish later. **More options → Settings → Device and Appearance** lets you change these choices or run setup again on Android. Color mode offers Paper, Night, OLED, Sepia, Forest, and Slate. E Ink and High contrast keep their own black-and-white look. iOS uses the available window and supported hinge information automatically.
 
 In the library, **Ctrl+1** through **Ctrl+8** open visible sections in order, **Ctrl+,** opens settings and **Ctrl+Space** toggles playback. On wide screens, select the info button in the Books list to preview details. Expand the music player to use it beside the library when space permits.
 
@@ -40,13 +40,14 @@ These are one-time moves of original files. PoliPlay keeps filenames, skips miss
 
 Open **More options → Settings → Wi-Fi progress sync** on both devices on the same trusted network.
 
-1. On one device, choose **Host**. Add a sync username and a unique password of 15–128 characters, then choose **Start sharing**. Keep the screen open.
-2. On the other device, choose **Join → Find devices**. Tap the host address or type it manually. Enter the verification code from the host screen, the username and the password, then choose **Sync progress**.
-3. Check the update counts and choose **Stop sharing** on the host. A new sharing session gets a new code. Remove a sync user under **Host** to revoke access.
+1. On Linux, choose **Host**. Enter an existing sync user and password, or create a username and a unique password of 15–128 characters. Show the QR code.
+2. On Android, choose **Join → Scan QR code** and point the camera at the Linux screen. The QR code expires in two minutes and works once. Only scan codes from your own trusted devices. You can also use **Open QR image** with a local PNG or JPEG.
+3. The first sync starts immediately. You can leave Settings after pairing. Keep both apps running. The joining device syncs at startup, on resume, after closing a reader or video, and once a minute while running. Mobile operating systems can suspend background apps.
+4. Turn off **Automatic sync** to pause, **Forget** to remove a saved host on the client, or **Revoke** on the host to block a device. Removing a sync user revokes all their devices. Each joining device remembers one host. A host can pair with multiple clients.
 
-Sync is manual and bidirectional. Each account grants access to the same library’s progress. PoliPlay matches the full serial and file fingerprint, so both copies need the same category and ISBN. It keeps the farther saved page or reading position and the larger video resume time. Rewinds, cleared history and completed videos without a resume time do not clear the other device. Audiobooks, podcasts, music, notes, reading statistics and media files are excluded.
+Sync is bidirectional. Each account grants access to the same library’s progress. PoliPlay matches the full serial and file fingerprint, so both copies need the same category and ISBN. It keeps the farther saved page or reading position and the larger video resume time. Rewinds, cleared history and completed videos without a resume time do not clear the other device. Audiobooks, podcasts, music, notes, reading statistics and media files are excluded.
 
-Discovery uses local IPv4 UDP broadcasts on port 42836. Encrypted transfers use TCP on the same port. Allow local network access if prompted. If broadcasts are blocked, enter the address shown by the host. Guest Wi-Fi networks can prevent devices from reaching each other even with manual entry.
+Discovery uses local IPv4 UDP broadcasts on port 42836. Encrypted transfers use TCP on the same port. Allow local network access if prompted. The QR code includes local IPv4 addresses, so initial pairing works without discovery broadcasts. If a host changes address and discovery is blocked, forget the host and pair again. Guest Wi-Fi networks can prevent devices from reaching each other.
 
 ## Media serial numbers
 
@@ -122,7 +123,7 @@ Select a recording to resume it. **Chapters** jumps to a chapter or file. Tap th
 
 ## Music playback
 
-Tap the speed label in the player to choose 0.5× through 2×. The full-screen icon expands the current track. Use the down arrow or Android Back to return to the library without restarting playback.
+Tap the speed label in the player to choose 0.5× through 2×. The full-screen icon expands the current track. Use the down arrow or Android Back to return to the library without restarting playback. On a phone, Stop is the X in the full-screen player, and the volume slider sits at the top of that screen. The Play next banner shows the upcoming song; tap it to open the queue.
 
 ## Music on Windows
 
@@ -139,7 +140,7 @@ Closing PoliPlay stops playback. The queue, active song, playlists, shuffle orde
 
 ## Music on Android
 
-On Android, music can continue with the screen locked or while another app is open. Use Android's media notification to pause or resume, or use **Stop** in PoliPlay to end playback.
+On Android, music can continue with the screen locked or while another app is open. Use Android's media notification to pause or resume, or expand the player and tap the X to end playback.
 
 The Rust server is still planned for other media types; local media scanning currently reads folders directly.
 

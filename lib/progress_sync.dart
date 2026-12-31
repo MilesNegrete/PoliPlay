@@ -10,21 +10,38 @@ import 'video_history.dart';
 
 typedef ProgressMap = Map<String, dynamic>;
 
+// Reuse file identities across automatic syncs until a scan observes a change.
+class ProgressCache {
+  final hashes = <(String, int, int), String>{};
+  final readerKeys = <(String, int, int), String>{};
+}
+
 class ProgressSync {
-  ProgressSync(this.books, this.videos, this.reader, this.history, this.prefix);
+  ProgressSync(
+    this.books,
+    this.videos,
+    this.reader,
+    this.history,
+    this.prefix, {
+    ProgressCache? cache,
+  }) : cache = cache ?? ProgressCache();
+  final ProgressCache cache;
   final List<EpubBook> books;
   final List<LibraryMediaFile> videos;
   final ReaderStateStore reader;
   final VideoHistory history;
   final String Function(LibraryMediaFile) prefix;
-  final _keys = <String, String>{};
-  final _readerKeys = <String, String>{};
-
-  Future<String?> _key(String path, String category) async {
-    if (_keys.containsKey(path)) return _keys[path];
-    final hash = await mediaFingerprint(path);
+  Future<String?> _key(
+    String path,
+    String category,
+    int size,
+    int modified,
+  ) async {
+    final stamp = (path, size, modified);
+    final hash = cache.hashes[stamp] ?? await mediaFingerprint(path);
     if (hash == null) return null;
-    return _keys[path] = '${mediaSerial(category, hash)}:$hash';
+    if (size > 0 && modified > 0) cache.hashes[stamp] = hash;
+    return '${mediaSerial(category, hash)}:$hash';
   }
 
   // Use the same local lookup as each reader, including pre-sync saves.
@@ -32,7 +49,8 @@ class ProgressSync {
     if (book.format == 'pdf') {
       return 'pdf:${AndroidLibrary.documentKey(book.path)}';
     }
-    if (_readerKeys.containsKey(book.path)) return _readerKeys[book.path];
+    final stamp = (book.path, book.size, book.modified);
+    if (cache.readerKeys.containsKey(stamp)) return cache.readerKeys[stamp];
     try {
       final path = await AndroidLibrary.localFile(book.path);
       final mobi = book.format == 'mobi';
@@ -41,7 +59,9 @@ class ProgressSync {
           ? await galley.EpubBook.readInfoFromBytes(await openMobi(path))
           : await galley.EpubBook.readInfo(cached);
       final key = info.contentFingerprint;
-      if (key != null) _readerKeys[book.path] = key;
+      if (key != null && book.size > 0 && book.modified > 0) {
+        cache.readerKeys[stamp] = key;
+      }
       return key;
     } on Exception {
       return null;
@@ -86,7 +106,12 @@ class ProgressSync {
         book.format == 'pdf',
       );
       if (saved == null) continue;
-      final key = await _key(book.path, bookPrefix(book.fields['identifier']));
+      final key = await _key(
+        book.path,
+        bookPrefix(book.fields['identifier']),
+        book.size,
+        book.modified,
+      );
       if (key != null && saved['progress'] > (result[key]?['progress'] ?? -1)) {
         result[key] = saved;
       }
@@ -95,7 +120,12 @@ class ProgressSync {
       if (video.kind != MediaKind.video) continue;
       final ms = history.resume(video.path).inMilliseconds;
       if (ms <= 0) continue;
-      final key = await _key(video.path, prefix(video));
+      final key = await _key(
+        video.path,
+        prefix(video),
+        video.size,
+        video.modified,
+      );
       if (key != null && ms > (result[key] ?? 0)) result[key] = ms;
     }
     return result;
@@ -111,7 +141,12 @@ class ProgressSync {
     final state = await reader.load();
     for (final book in books) {
       if (!categories.contains('B') || cancelled?.call() == true) break;
-      final key = await _key(book.path, bookPrefix(book.fields['identifier']));
+      final key = await _key(
+        book.path,
+        bookPrefix(book.fields['identifier']),
+        book.size,
+        book.modified,
+      );
       final saved = _reading(remote[key], book.format == 'pdf');
       if (saved == null) continue;
       final local = await _readerKey(book);
@@ -132,7 +167,8 @@ class ProgressSync {
       if (cancelled?.call() == true) return count;
       final category = prefix(video);
       if (!categories.contains(category)) continue;
-      final ms = remote[await _key(video.path, category)];
+      final ms =
+          remote[await _key(video.path, category, video.size, video.modified)];
       if (ms is! int ||
           ms > const Duration(days: 30).inMilliseconds ||
           ms <= history.resume(video.path).inMilliseconds) {

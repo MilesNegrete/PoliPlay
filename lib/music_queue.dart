@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'audiobooks.dart';
 import 'media_scanner.dart';
 import 'video_history.dart';
 
@@ -34,19 +35,22 @@ class MusicQueue extends ChangeNotifier {
   bool _muted = false;
   bool _collapsed = false;
   bool _reading = false;
-  bool _suspended = false;
-  bool get suspended => _suspended;
+  BookPlayer? _bookPlayer;
+  BookPlayer? get bookPlayer => _bookPlayer;
+  bool get suspended => _bookPlayer != null;
 
-  void suspendForBook() {
+  void suspendForBook(BookPlayer player) {
     fullScreen = false;
     startOffset = null;
-    _suspended = true;
+    _bookPlayer = player;
+    _collapsed = false;
     _restorePaused = true;
     notifyListeners();
   }
 
   void resumeMusic() {
-    _suspended = false;
+    fullScreen = false;
+    _bookPlayer = null;
     notifyListeners();
   }
 
@@ -130,7 +134,7 @@ class MusicQueue extends ChangeNotifier {
       showVideo = null;
     }
     startOffset = offset;
-    _suspended = false;
+    _bookPlayer = null;
     _restorePaused = false;
     _playRequest++;
     _current = _library[song.path] ?? song;
@@ -183,7 +187,7 @@ class MusicQueue extends ChangeNotifier {
 
   void jump(int index) {
     startOffset = null;
-    _suspended = false;
+    _bookPlayer = null;
     _restorePaused = false;
     _playRequest++;
     _index = index;
@@ -240,7 +244,7 @@ class MusicQueue extends ChangeNotifier {
     videoHistory = null;
     showVideo = null;
     _index = -1;
-    _suspended = false;
+    _bookPlayer = null;
     _restorePaused = false;
     _changed();
   }

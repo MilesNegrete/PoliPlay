@@ -142,7 +142,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                           onPressed: () => setState(_search.clear),
                         ),
                   filled: true,
-                  fillColor: Colors.white,
+                  fillColor: display.palette.card,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -165,9 +165,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                       }),
                       selected: _view == view,
                       showCheckmark: display.enabled,
-                      selectedColor: (display.enabled
-                          ? Colors.white
-                          : const Color(0xFFB9EF6A)),
+                      selectedColor: display.palette.accent,
                       onSelected: (_) => _show(view),
                     ),
                 ],
@@ -215,27 +213,18 @@ class _MusicLibraryState extends State<MusicLibrary> {
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Material(
-              color: Colors.white,
+              color: display.palette.card,
               borderRadius: BorderRadius.circular(14),
               child: ListTile(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: (display.enabled
-                        ? Colors.black
-                        : const Color(0xFFECEDE8)),
-                  ),
+                  side: BorderSide(color: display.palette.line),
                 ),
-                leading: Icon(
-                  switch (_view) {
-                    _View.artists => Icons.person_outline,
-                    _View.albums => Icons.album_outlined,
-                    _ => Icons.queue_music,
-                  },
-                  color: (display.enabled
-                      ? Colors.black
-                      : const Color(0xFF617E3E)),
-                ),
+                leading: Icon(switch (_view) {
+                  _View.artists => Icons.person_outline,
+                  _View.albums => Icons.album_outlined,
+                  _ => Icons.queue_music,
+                }, color: display.palette.accentInk),
                 title: Text(
                   name,
                   style: const TextStyle(fontWeight: FontWeight.w700),
@@ -329,7 +318,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
           child: Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Material(
-              color: Colors.white,
+              color: display.palette.card,
               borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
@@ -338,11 +327,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                   padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: (display.enabled
-                          ? Colors.black
-                          : const Color(0xFFECEDE8)),
-                    ),
+                    border: Border.all(color: display.palette.line),
                   ),
                   child: Row(
                     children: [
@@ -350,14 +335,14 @@ class _MusicLibraryState extends State<MusicLibrary> {
                         children: [
                           Artwork(song.path, 'music', size: 48),
                           if (queue.current?.path == song.path)
-                            const Positioned(
+                            Positioned(
                               bottom: 0,
                               right: 0,
                               child: ColoredBox(
-                                color: Colors.white,
+                                color: display.palette.card,
                                 child: Icon(
                                   Icons.equalizer,
-                                  color: Color(0xff617e3e),
+                                  color: display.palette.accentInk,
                                   size: 16,
                                 ),
                               ),
@@ -376,9 +361,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
-                                color: (display.enabled
-                                    ? Colors.black
-                                    : const Color(0xFF18201D)),
+                                color: display.palette.ink,
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -389,9 +372,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: (display.enabled
-                                      ? Colors.black
-                                      : const Color(0xFF858B85)),
+                                  color: display.palette.muted,
                                   fontSize: 12,
                                 ),
                               ),

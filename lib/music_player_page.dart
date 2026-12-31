@@ -1,4 +1,5 @@
 import 'eink.dart';
+import 'audiobooks.dart';
 import 'device.dart';
 import 'diagnostics.dart';
 import 'artwork.dart';
@@ -67,8 +68,9 @@ class _MusicShellState extends State<MusicShell> {
       ),
     ),
     builder: (_, child) {
-      final full =
-          queue.fullScreen && queue.current != null && !queue.suspended;
+      final bookPlayer = queue.bookPlayer;
+      final hasPlayer = queue.current != null || bookPlayer != null;
+      final full = queue.fullScreen && hasPlayer;
       context.dependOnInheritedWidgetOfExactType<DisplayScope>();
       final media = MediaQuery.of(context);
       final w = media.size.width, h = media.size.height;
@@ -135,7 +137,7 @@ class _MusicShellState extends State<MusicShell> {
                 width: side ? hinge.width : null,
                 height: stacked ? hinge.height : null,
               ),
-            if (queue.current != null && !queue.suspended)
+            if (hasPlayer)
               SizedBox(
                 key: const ValueKey('player-pane'),
                 width: playerWidth,
@@ -148,13 +150,21 @@ class _MusicShellState extends State<MusicShell> {
                         )
                       : media,
                   child: ColoredBox(
-                    color: display.enabled
-                        ? Colors.black
-                        : const Color(0xFF18201D),
+                    color: display.playerColor,
                     child: SafeArea(
                       top: full,
                       child: RepaintBoundary(
-                        child: MusicPlayerPage.banner(queue: queue),
+                        child: bookPlayer != null
+                            ? ListenableBuilder(
+                                listenable: bookPlayer,
+                                builder: (_, _) => bookPlayer.book == null
+                                    ? const SizedBox.shrink()
+                                    : MusicPlayerPage.book(
+                                        queue: queue,
+                                        player: bookPlayer,
+                                      ),
+                              )
+                            : MusicPlayerPage.banner(queue: queue),
                       ),
                     ),
                   ),
@@ -168,11 +178,21 @@ class _MusicShellState extends State<MusicShell> {
 }
 
 class MusicPlayerPage extends StatefulWidget {
-  const MusicPlayerPage({super.key, required this.track}) : queue = null;
+  const MusicPlayerPage({super.key, required this.track})
+    : queue = null,
+      player = null;
 
   MusicPlayerPage.banner({required MusicQueue this.queue})
-    : track = queue.current!,
+    : player = null,
+      track = queue.current!,
       super(key: ValueKey(queue.current!.path));
+
+  final BookPlayer? player;
+  MusicPlayerPage.book({
+    required MusicQueue this.queue,
+    required BookPlayer this.player,
+  }) : track = player.book!.files[player.index],
+       super(key: ObjectKey(player));
 
   static void togglePlayback() {
     final owner = _MusicPlayerPageState._owner;
@@ -202,7 +222,8 @@ class MusicPlayerPage extends StatefulWidget {
 }
 
 class _MusicPlayerPageState extends State<MusicPlayerPage> {
-  final _linux = defaultTargetPlatform == TargetPlatform.linux
+  late final _linux =
+      widget.player == null && defaultTargetPlatform == TargetPlatform.linux
       ? LinuxMusicPlayer()
       : null;
   static final _channel = playbackChannel;
@@ -251,6 +272,21 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   @override
   void didUpdateWidget(MusicPlayerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.player != null) {
+      final q = widget.queue!;
+      if (_bookVolume != (q.volume, q.muted)) {
+        _bookVolume = (q.volume, q.muted);
+        unawaited(
+          widget.player!.command('settings', {
+            'volume': q.volume,
+            'muted': q.muted,
+            'loop': false,
+            'repeatAll': false,
+          }),
+        );
+      }
+      return;
+    }
     _syncPolling();
     final queue = widget.queue;
     if (Platform.isAndroid &&
@@ -278,6 +314,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     }
   }
 
+  (double, bool)? _bookVolume;
   int? _lastPlayRequest;
   Timer? _timer;
   static _MusicPlayerPageState? _owner;
@@ -310,6 +347,10 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.player != null) {
+      _bookVolume = (widget.queue!.volume, widget.queue!.muted);
+      return;
+    }
     if (widget.queue != null) {
       _lastPlayRequest = widget.queue!.playRequest;
       _owner = this;
@@ -453,22 +494,127 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
   }
 
+  LibraryMediaFile? _nextSong(MusicQueue queue) {
+    if (!queue.hasNext) return null;
+    final index = queue.order.indexWhere(
+      (song) => song.path == widget.track.path,
+    );
+    if (index < 0) return null;
+    return queue.order[(index + 1) % queue.order.length];
+  }
+
+  Future<void> _showQueue(MusicQueue queue) {
+    final background = display.playerColor;
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: background,
+      showDragHandle: true,
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: queue,
+        builder: (_, _) {
+          final songs = queue.order;
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.sizeOf(sheetContext).height * .55,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Text(
+                      'Queue',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: songs.length,
+                      itemBuilder: (_, index) {
+                        final song = songs[index];
+                        final current = song.path == queue.current?.path;
+                        return ListTile(
+                          leading: Artwork(song.path, 'music', size: 40),
+                          title: Text(
+                            song.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: current
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          subtitle: Text(
+                            [?song.artist, ?song.album].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                          trailing: current
+                              ? Icon(
+                                  Icons.equalizer,
+                                  color: display.palette.accent,
+                                )
+                              : null,
+                          onTap: () {
+                            if (!current) queue.jump(index);
+                            Navigator.pop(sheetContext);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final p = widget.player;
+    final name = p?.book?.title ?? widget.track.displayName;
     final current = _state['path'] == widget.track.path;
-    final ended = current && _state['ended'] == true;
-    final playing = current && !ended && _state['playing'] == true;
+    final ended = p != null
+        ? !p.playing &&
+              p.position > 0 &&
+              p.index == p.durations.length - 1 &&
+              p.position >= p.durations.last
+        : current && _state['ended'] == true;
+    final playing =
+        p?.playing ?? (current && !ended && _state['playing'] == true);
     final loading =
-        !_opened || (current && !ended && _state['loading'] == true);
+        p?.busy ??
+        (!_opened || (current && !ended && _state['loading'] == true));
     final error =
-        _commandError ?? (current ? _state['error'] as String? : null);
-    final duration = (_state['duration'] as num?)?.toDouble() ?? 0;
+        p?.error ??
+        _commandError ??
+        (current ? _state['error'] as String? : null);
+    final start = p == null ? 0 : p.chapters[p.chapter].start;
+    final duration = p != null
+        ? (p.chapterEnd - start).toDouble()
+        : (_state['duration'] as num?)?.toDouble() ?? 0;
     final position =
-        (_seekPreview ?? (_state['position'] as num?)?.toDouble() ?? 0)
+        (_seekPreview ??
+                (p == null ? null : (p.position - start).toDouble()) ??
+                (_state['position'] as num?)?.toDouble() ??
+                0)
             .clamp(0.0, duration > 0 ? duration : 0.0)
             .toDouble();
-    final canSeek =
-        current && duration > 0 && _state['seekable'] == true && error == null;
+    final canSeek = p != null
+        ? duration > 0 && !loading && error == null
+        : current &&
+              duration > 0 &&
+              _state['seekable'] == true &&
+              error == null;
 
     final slider = Slider(
       value: position,
@@ -479,13 +625,27 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       onChangeEnd: canSeek
           ? (value) {
               setState(() => _seekPreview = null);
-              unawaited(_command('seek', {'position': value.round()}));
+              if (p != null) {
+                p.seek(p.index, start + value.round());
+              } else {
+                unawaited(_command('seek', {'position': value.round()}));
+              }
             }
           : null,
     );
     final VoidCallback? toggle = loading && error == null
         ? null
         : () async {
+            if (p != null) {
+              if (error != null) {
+                await p.start(p.book!);
+              } else if (ended) {
+                await p.startFromBeginning();
+              } else {
+                await p.command(playing ? 'pause' : 'play');
+              }
+              return;
+            }
             if (!current || error != null) {
               unawaited(_open());
             } else {
@@ -511,45 +671,53 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     final queue = widget.queue;
     if (queue != null) {
       MediaQuery.disableAnimationsOf(context);
-      final green = (display.enabled ? Colors.white : const Color(0xFFB9EF6A));
+      void stop() {
+        if (p == null) {
+          unawaited(_command('stop'));
+        } else {
+          p.close();
+          queue.resumeMusic();
+        }
+      }
+
+      final green = (display.enabled ? Colors.white : display.palette.accent);
       final width = MediaQuery.sizeOf(context).width;
       final compact = width < 790;
       final narrow = width < 530;
+      final mobile = display.device.resolve(width) == InterfaceLayout.mobile;
       final percent = '${(queue.volume * 100).round()}%';
-      final volume = SizedBox(
-        width: narrow ? 140 : 152,
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: queue.muted ? 'Unmute' : 'Mute',
-              color: queue.muted ? green : Colors.white,
-              onPressed: queue.toggleMute,
-              icon: Icon(
-                queue.muted || queue.volume == 0
-                    ? Icons.volume_off_rounded
-                    : queue.volume < 0.5
-                    ? Icons.volume_down_rounded
-                    : Icons.volume_up_rounded,
+      final volumeControls = Row(
+        children: [
+          IconButton(
+            tooltip: queue.muted ? 'Unmute' : 'Mute',
+            color: queue.muted ? green : Colors.white,
+            onPressed: queue.toggleMute,
+            icon: Icon(
+              queue.muted || queue.volume == 0
+                  ? Icons.volume_off_rounded
+                  : queue.volume < 0.5
+                  ? Icons.volume_down_rounded
+                  : Icons.volume_up_rounded,
+            ),
+          ),
+          Expanded(
+            child: Tooltip(
+              message: 'Volume $percent',
+              child: Slider(
+                key: const ValueKey('volume'),
+                value: queue.volume,
+                activeColor: queue.muted ? Colors.white38 : green,
+                inactiveColor: Colors.white24,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                semanticFormatterCallback: (value) =>
+                    '${(value * 100).round()}%',
+                onChanged: queue.setVolume,
               ),
             ),
-            Expanded(
-              child: Tooltip(
-                message: 'Volume $percent',
-                child: Slider(
-                  key: const ValueKey('volume'),
-                  value: queue.volume,
-                  activeColor: queue.muted ? Colors.white38 : green,
-                  inactiveColor: Colors.white24,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  semanticFormatterCallback: (value) =>
-                      '${(value * 100).round()}%',
-                  onChanged: queue.setVolume,
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       );
+      final volume = SizedBox(width: narrow ? 140 : 152, child: volumeControls);
       final title = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -575,7 +743,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
           Tooltip(
             message: widget.track.path,
             child: Text(
-              widget.track.displayName,
+              name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -623,13 +791,13 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       );
       if (queue.collapsed && !queue.fullScreen) {
         return Material(
-          color: (display.enabled ? Colors.black : const Color(0xFF18201D)),
+          color: display.playerColor,
           child: Row(
             children: [
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  widget.track.displayName,
+                  name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white),
@@ -642,10 +810,19 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 icon: Icon(playing ? Icons.pause : Icons.play_arrow),
               ),
               IconButton(
-                tooltip: 'Next track',
+                tooltip: p == null ? 'Next track' : 'Next chapter',
                 color: Colors.white,
                 disabledColor: Colors.white30,
-                onPressed: queue.hasNext ? queue.next : null,
+                onPressed: p != null
+                    ? (loading ||
+                              error != null ||
+                              (p.chapter + 1 == p.chapters.length &&
+                                  p.index + 1 == p.markers.length)
+                          ? null
+                          : () => p.navigate(1))
+                    : queue.hasNext
+                    ? queue.next
+                    : null,
                 icon: const Icon(Icons.skip_next_rounded),
               ),
               collapse,
@@ -656,14 +833,14 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       final controls = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.track.kind == MediaKind.video)
+          if (p == null && widget.track.kind == MediaKind.video)
             IconButton(
               tooltip: 'Play video',
               color: Colors.white,
               onPressed: queue.showVideo,
               icon: const Icon(Icons.movie_outlined),
             )
-          else
+          else if (p == null)
             IconButton(
               tooltip: queue.shuffle ? 'Shuffle: on' : 'Shuffle: off',
               color: queue.shuffle ? green : Colors.white70,
@@ -671,12 +848,25 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               icon: const Icon(Icons.shuffle_rounded),
             ),
           IconButton(
-            tooltip: 'Previous track',
+            tooltip: p == null ? 'Previous track' : 'Previous chapter',
             color: Colors.white,
             disabledColor: Colors.white30,
-            onPressed: queue.hasPrevious ? queue.previous : null,
+            onPressed: p != null
+                ? (loading || error != null ? null : () => p.navigate(-1))
+                : queue.hasPrevious
+                ? queue.previous
+                : null,
             icon: const Icon(Icons.skip_previous_rounded),
           ),
+          if (p != null)
+            IconButton(
+              color: Colors.white,
+              tooltip: 'Back ${p.shelf.back} seconds',
+              onPressed: loading || error != null
+                  ? null
+                  : () => p.skip(-1000 * p.shelf.back),
+              icon: const Icon(Icons.replay),
+            ),
           IconButton.filled(
             tooltip: error != null
                 ? 'Retry'
@@ -696,34 +886,57 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                   : Icons.play_arrow,
             ),
           ),
+          if (p != null)
+            IconButton(
+              color: Colors.white,
+              tooltip: 'Forward ${p.shelf.forward} seconds',
+              onPressed: loading || error != null
+                  ? null
+                  : () => p.skip(1000 * p.shelf.forward),
+              icon: const Icon(Icons.forward),
+            ),
           IconButton(
-            tooltip: 'Next track',
+            tooltip: p == null ? 'Next track' : 'Next chapter',
             color: Colors.white,
             disabledColor: Colors.white30,
-            onPressed: queue.hasNext ? queue.next : null,
+            onPressed: p != null
+                ? (loading ||
+                          error != null ||
+                          (p.chapter + 1 == p.chapters.length &&
+                              p.index + 1 == p.markers.length)
+                      ? null
+                      : () => p.navigate(1))
+                : queue.hasNext
+                ? queue.next
+                : null,
             icon: const Icon(Icons.skip_next_rounded),
           ),
-          IconButton(
-            tooltip: switch (queue.repeat) {
-              MusicRepeatMode.off => 'Repeat: off',
-              MusicRepeatMode.all => 'Repeat: all',
-              MusicRepeatMode.one => 'Repeat: one',
-            },
-            color: queue.repeat == MusicRepeatMode.off ? Colors.white70 : green,
-            onPressed: queue.cycleRepeat,
-            icon: Icon(
-              queue.repeat == MusicRepeatMode.one
-                  ? Icons.repeat_one_rounded
-                  : Icons.repeat_rounded,
+          if (p == null)
+            IconButton(
+              tooltip: switch (queue.repeat) {
+                MusicRepeatMode.off => 'Repeat: off',
+                MusicRepeatMode.all => 'Repeat: all',
+                MusicRepeatMode.one => 'Repeat: one',
+              },
+              color: queue.repeat == MusicRepeatMode.off
+                  ? Colors.white70
+                  : green,
+              onPressed: queue.cycleRepeat,
+              icon: Icon(
+                queue.repeat == MusicRepeatMode.one
+                    ? Icons.repeat_one_rounded
+                    : Icons.repeat_rounded,
+              ),
             ),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: 'Stop',
-            color: Colors.white,
-            onPressed: () => unawaited(_command('stop')),
-            icon: const Icon(Icons.stop_rounded),
-          ),
+          if (!queue.fullScreen && !mobile) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Stop',
+              color: Colors.white,
+              onPressed: stop,
+              icon: const Icon(Icons.stop_rounded),
+            ),
+          ],
           if (!queue.fullScreen)
             IconButton(
               tooltip: 'Full screen',
@@ -736,79 +949,174 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       );
       final speed = PopupMenuButton<double>(
         tooltip: 'Playback speed',
-        initialValue: queue.speed,
+        initialValue: (p?.shelf.speed ?? queue.speed),
         onSelected: (v) async {
+          if (p != null) {
+            p.shelf.speed = v;
+            p.shelf.save();
+            await p.command('speed', {'speed': v});
+            return;
+          }
           await _command('speed', {'speed': v});
           if (mounted && _commandError == null) queue.speed = v;
         },
         itemBuilder: (_) => [
-          for (final v in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+          for (final v in [
+            0.5,
+            0.75,
+            1.0,
+            1.25,
+            1.5,
+            1.75,
+            2.0,
+            if (p != null) ...[2.5, 3.0],
+          ])
             PopupMenuItem(value: v, child: Text('$v×')),
         ],
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Text('${queue.speed}×', style: TextStyle(color: green)),
+          child: Text(
+            '${(p?.shelf.speed ?? queue.speed)}×',
+            style: TextStyle(color: green),
+          ),
         ),
       );
       if (queue.fullScreen) {
+        final nextSong = p == null ? _nextSong(queue) : null;
         return Material(
-          color: (display.enabled ? Colors.black : const Color(0xFF18201D)),
+          color: display.playerColor,
           child: DefaultTextStyle(
             style: const TextStyle(color: Colors.white70),
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 540),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Minimize player',
-                            onPressed: queue.toggleFullScreen,
-                            icon: const Icon(
-                              Icons.keyboard_arrow_down,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const Spacer(),
-                          speed,
-                        ],
+                      IconButton(
+                        tooltip: 'Stop',
+                        color: Colors.white,
+                        onPressed: stop,
+                        icon: const Icon(Icons.close),
                       ),
-                      Artwork(
-                        widget.track.path,
-                        'music',
-                        size: width.clamp(180, 420) * .65,
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        widget.track.displayName,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
+                      const Spacer(),
+                      speed,
+                      IconButton(
+                        tooltip: 'Minimize player',
+                        onPressed: queue.toggleFullScreen,
+                        icon: const Icon(
+                          Icons.keyboard_arrow_down,
                           color: Colors.white,
                         ),
                       ),
-                      Text(
-                        [?widget.track.artist, ?widget.track.album].join(' · '),
-                      ),
-                      const SizedBox(height: 24),
-                      timeline,
-                      FittedBox(fit: BoxFit.scaleDown, child: controls),
-                      volume,
                     ],
                   ),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 12, 16, 0),
+                  child: volumeControls,
+                ),
+                if (p == null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Material(
+                      color: Colors.white10,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        key: const ValueKey('play-next'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => unawaited(_showQueue(queue)),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                          child: Row(
+                            children: [
+                              if (nextSong != null) ...[
+                                Artwork(nextSong.path, 'music', size: 40),
+                                const SizedBox(width: 12),
+                              ],
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Play next',
+                                      style: TextStyle(
+                                        color: green,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    Text(
+                                      nextSong?.displayName ?? 'End of queue',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.queue_music,
+                                color: Colors.white70,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 540),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Artwork(
+                              widget.track.path,
+                              'music',
+                              size: width.clamp(180, 420) * .65,
+                            ),
+                            const SizedBox(height: 24),
+                            Text(
+                              name,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              p != null
+                                  ? p.chapters[p.chapter].title
+                                  : [
+                                      ?widget.track.artist,
+                                      ?widget.track.album,
+                                    ].join(' · '),
+                            ),
+                            const SizedBox(height: 24),
+                            timeline,
+                            FittedBox(fit: BoxFit.scaleDown, child: controls),
+                            if (p != null && !loading && error == null)
+                              _BookDetails(player: p),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
       }
       return Material(
-        color: (display.enabled ? Colors.black : const Color(0xFF18201D)),
+        color: display.playerColor,
         child: DefaultTextStyle(
           style: const TextStyle(color: Colors.white70, fontSize: 13),
           child: Padding(
@@ -878,7 +1186,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               ),
               const SizedBox(height: 24),
               Text(
-                widget.track.displayName,
+                name,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
@@ -925,6 +1233,97 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _bookTime(int ms) {
+  final d = Duration(milliseconds: ms);
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${d.inHours > 0 ? '${d.inHours}:' : ''}${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+}
+
+class _BookDetails extends StatelessWidget {
+  const _BookDetails({required this.player});
+  final BookPlayer player;
+
+  Widget _menu<T>(
+    String label,
+    List<T> options,
+    String Function(T) text,
+    ValueChanged<T> choose,
+  ) => PopupMenuButton<T>(
+    onSelected: choose,
+    itemBuilder: (_) => [
+      for (final value in options)
+        PopupMenuItem(value: value, child: Text(text(value))),
+    ],
+    child: Chip(label: Text(label)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = player, s = p.shelf;
+    final c = p.chapters[p.chapter];
+    final span = p.chapterEnd - c.start;
+    final left = p.deadline?.difference(DateTime.now()).inMilliseconds;
+    return Theme(
+      data: ThemeData.dark(),
+      child: Column(
+        children: [
+          if (p.total > 0) ...[
+            Text(
+              'Book  ${_bookTime(p.elapsed)} / ${_bookTime(p.total)}  ·  ${_bookTime(p.remaining)} left',
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: (p.elapsed / p.total).clamp(0, 1)),
+          ] else
+            Text('File ${p.index + 1} of ${p.markers.length}'),
+          if (span > 0)
+            Text(
+              'Chapter  ${_bookTime(p.position - c.start)} / ${_bookTime(span)}',
+            ),
+          Wrap(
+            spacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final back in [true, false])
+                _menu<int>(
+                  '${back ? '−' : '+'}${back ? s.back : s.forward}s',
+                  [5, 10, 15, 20, 30, 45, 60],
+                  (v) => '$v seconds',
+                  (v) {
+                    p.configureSkip(back, v);
+                  },
+                ),
+              _menu<int>(
+                left == null
+                    ? 'Sleep timer'
+                    : display.enabled
+                    ? 'Sleep ${(left.clamp(0, 86400000) / 60000).ceil()} min'
+                    : 'Sleep ${_bookTime(left.clamp(0, 86400000))}',
+                [0, 5, 10, 15, 30, 45, 60, 90],
+                (v) => v == 0 ? 'Off' : '$v minutes',
+                (v) => v == 0 ? p.cancelSleep() : p.sleep(Duration(minutes: v)),
+              ),
+            ],
+          ),
+          ExpansionTile(
+            key: PageStorageKey('chapters:${p.book!.id}'),
+            title: const Text('Chapters'),
+            children: [
+              for (int i = 0; i < p.markers.length; i++)
+                for (final marker in p.markers[i])
+                  ListTile(
+                    selected: i == p.index && marker == c,
+                    title: Text(marker.title),
+                    trailing: Text(_bookTime(marker.start)),
+                    onTap: () => p.seek(i, marker.start),
+                  ),
+            ],
+          ),
+        ],
       ),
     );
   }

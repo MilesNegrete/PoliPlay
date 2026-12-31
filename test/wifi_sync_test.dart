@@ -8,6 +8,8 @@ import 'package:poliplay/reader_state_store.dart';
 import 'package:poliplay/sync_users.dart';
 import 'package:poliplay/video_history.dart';
 import 'package:poliplay/wifi_sync.dart';
+import 'package:poliplay/pair_store.dart';
+import 'package:poliplay/auto_sync.dart';
 
 void main() {
   test(
@@ -54,7 +56,10 @@ void main() {
       expect(await file.readAsString(), isNot(contains(password)));
       final users = SyncUsers(file);
       await users.load();
-      final host = WifiHost(users, a, print);
+      final hostFile = File('${dir.path}/host-pair');
+      final clientFile = File('${dir.path}/client-pair');
+      final memory = PairStore(hostFile);
+      final host = WifiHost(users, memory, () => a, print);
       addTearDown(host.close);
       await host.start(port: 0);
       expect(
@@ -64,20 +69,73 @@ void main() {
         ),
         ['127.0.0.1'],
       );
-      Future<(int, int)> join(String code, String pass) =>
-          joinHost('127.0.0.1', code, 'reader', pass, b, port: host.port);
+      const ip = '127.0.0.1';
       await expectLater(
-        join('0' * 24, password),
-        throwsA(isA<HandshakeException>()),
-      );
-      await expectLater(
-        join(host.pin, 'incorrect password'),
+        host.invite('reader', 'incorrect password', [ip]),
         throwsFormatException,
       );
+      final code = await host.invite('reader', password, [ip]);
+      await expectLater(
+        joinHost(ip, '0' * 64, newSecret(), b, port: host.port),
+        throwsA(isA<HandshakeException>()),
+      );
       expect((await b.reader.load()).positions, isEmpty);
-      await Future<void>.delayed(const Duration(milliseconds: 2200));
-      expect(await join(host.pin, password), (1, 1));
-      expect(a.history.resume(a.videos.first.path).inSeconds, 32);
+      final client = AutoSync(
+        users,
+        PairStore(clientFile),
+        () => b,
+        () {},
+        port: host.port,
+      );
+      await client.tick(scan: code);
+      expect(client.status, contains('Synced'));
+      client.dispose();
+      expect(memory.devices, hasLength(1));
+      expect(host.inviting, isFalse);
+      await expectLater(
+        joinHost(
+          ip,
+          code.pin,
+          newSecret(),
+          b,
+          invite: code.invite,
+          label: 'replay',
+          port: host.port,
+        ),
+        throwsFormatException,
+      );
+      expect(await hostFile.readAsString(), isNot(contains(password)));
+      expect(await clientFile.readAsString(), isNot(contains(password)));
+      host.close();
+      final restoredHost = PairStore(hostFile);
+      final restoredClient = PairStore(clientFile);
+      await restoredHost.load();
+      await restoredClient.load();
+      final server = WifiHost(users, restoredHost, () => a, print);
+      await server.start(port: 0);
+      addTearDown(server.close);
+      expect(server.pin, code.pin);
+      final reconnect = AutoSync(
+        users,
+        restoredClient,
+        () => b,
+        () {},
+        port: server.port,
+      );
+      addTearDown(reconnect.dispose);
+      await a.history.save(a.videos.first.path, const Duration(seconds: 45));
+      await reconnect.start();
+      expect(b.history.resume(b.videos.first.path).inSeconds, 45);
+      await reconnect.pause(true);
+      await a.history.save(a.videos.first.path, const Duration(seconds: 52));
+      await reconnect.tick();
+      expect(b.history.resume(b.videos.first.path).inSeconds, 45);
+      await reconnect.pause(false);
+      expect(b.history.resume(b.videos.first.path).inSeconds, 52);
+      await restoredHost.forget(restoredHost.devices.keys.single);
+      await reconnect.tick();
+      expect(reconnect.status, contains('revoked'));
+      expect(a.history.resume(a.videos.first.path).inSeconds, 52);
       expect(
         (await b.reader.load())
             .positions['pdf:${b.books.first.path}']['position'],

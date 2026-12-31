@@ -1,3 +1,5 @@
+import 'eink.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 class FolderWelcome extends StatelessWidget {
@@ -11,12 +13,12 @@ class FolderWelcome extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const CircleAvatar(
+          CircleAvatar(
             radius: 32,
-            backgroundColor: Color(0xffb9ef6a),
+            backgroundColor: display.palette.accent,
             child: Icon(
               Icons.folder_open_rounded,
-              color: Color(0xff18201d),
+              color: display.palette.player,
               size: 32,
             ),
           ),

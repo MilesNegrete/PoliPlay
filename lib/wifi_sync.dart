@@ -9,9 +9,10 @@ import 'package:crypto/crypto.dart';
 
 import 'progress_sync.dart';
 import 'sync_users.dart';
+import 'pair_store.dart';
 
 const _port = 42836;
-const _probe = 'PoliPlay/progress/1';
+const _probe = 'PoliPlay/progress/2';
 const _timeout = Duration(seconds: 90);
 const _limit = 4 * 1024 * 1024;
 
@@ -65,7 +66,7 @@ Future<List<String>> discoverHosts({
   }
 }
 
-String _pin(List<int> der) => sha256.convert(der).toString().substring(0, 24);
+String _pin(List<int> der) => sha256.convert(der).toString();
 
 (String, String, String) _identity() {
   final keys = CryptoUtils.generateEcKeyPair();
@@ -75,7 +76,7 @@ String _pin(List<int> der) => sha256.convert(der).toString().substring(0, 24);
     private,
     keys.publicKey as ECPublicKey,
   );
-  final cert = X509Utils.generateSelfSignedCertificate(private, csr, 1);
+  final cert = X509Utils.generateSelfSignedCertificate(private, csr, 3650);
   final der = base64Decode(
     cert
         .replaceAll('\r', '')
@@ -132,10 +133,77 @@ class _Channel {
   }
 }
 
+class PairCode {
+  PairCode(this.addresses, this.pin, this.invite);
+  final List<String> addresses;
+  final String pin, invite;
+  String encode() => jsonEncode({
+    'poliplay': 2,
+    'ips': addresses,
+    'pin': pin,
+    'invite': invite,
+  });
+  static PairCode parse(String value) {
+    const invalid = FormatException('Scan a valid PoliPlay pairing QR code.');
+    if (value.length > 1024) throw invalid;
+    try {
+      final data = jsonDecode(value);
+      final ips = List<String>.from(data['ips']);
+      if (data['poliplay'] != 2 ||
+          ips.isEmpty ||
+          ips.length > 12 ||
+          ips.any((ip) {
+            final a = InternetAddress.tryParse(ip);
+            return a == null || !_local(a) || a.isLoopback;
+          }) ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(data['pin']) ||
+          !RegExp(r'^[A-Za-z0-9_-]{43}=$').hasMatch(data['invite'])) {
+        throw invalid;
+      }
+      return PairCode(ips, data['pin'], data['invite']);
+    } catch (_) {
+      throw invalid;
+    }
+  }
+}
+
 class WifiHost {
-  WifiHost(this.users, this.progress, this.status);
+  WifiHost(this.users, this.store, this.progress, this.status);
+  final PairStore store;
+  String? _invite, _user;
+  Timer? _expiry;
+  bool get inviting => _invite != null;
+  void cancelInvite() {
+    _expiry?.cancel();
+    _invite = null;
+    _user = null;
+  }
+
+  Future<PairCode> invite(
+    String name,
+    String password,
+    List<String> ips,
+  ) async {
+    if (!await users.verify(name, password)) {
+      throw const FormatException('Incorrect sync username or password.');
+    }
+    if (_closed || _server == null) throw StateError('Host stopped');
+    if (ips.isEmpty) {
+      throw const FormatException('Connect to Wi-Fi and try again.');
+    }
+    cancelInvite();
+    _user = name;
+    _invite = newSecret();
+    _expiry = Timer(const Duration(minutes: 2), () {
+      cancelInvite();
+      status('QR code expired. Create another to pair.');
+      if (!store.enabled || store.devices.isEmpty) close();
+    });
+    return PairCode(ips.take(12).toList(), pin, _invite!);
+  }
+
   final SyncUsers users;
-  final ProgressSync progress;
+  final ProgressSync Function() progress;
   final void Function(String) status;
   SecureServerSocket? _server;
   SecureSocket? _active;
@@ -144,11 +212,18 @@ class WifiHost {
   bool _closed = false;
   var _failures = 0;
   DateTime _retry = DateTime(2000);
-  bool get discoverable => _udp != null;
+  bool get closed => _closed;
 
   Future<void> start({int port = _port}) async {
     if (users.names.isEmpty) throw StateError('No sync users');
-    final (cert, key, code) = await Isolate.run(_identity);
+    if (store.identity == null) {
+      final (cert, key, pin) = await Isolate.run(_identity);
+      await store.rememberIdentity(cert, key, pin);
+    }
+    final identity = store.identity!;
+    final String cert = identity['cert'],
+        key = identity['key'],
+        code = identity['pin'];
     if (_closed) return;
     pin = code;
     final context = SecurityContext()
@@ -205,10 +280,27 @@ class WifiHost {
     final channel = _Channel(socket, firstLimit: 2048);
     try {
       final auth = await channel.read().timeout(const Duration(seconds: 10));
-      final user = auth['user'], password = auth['password'];
-      if (user is! String ||
-          password is! String ||
-          !await users.verify(user, password)) {
+      final token = auth['token'];
+      if (token is! String ||
+          !RegExp(r'^[A-Za-z0-9_-]{43}=$').hasMatch(token)) {
+        return;
+      }
+      String? user;
+      if (_invite != null && auth['invite'] == _invite && !_closed) {
+        final label = auth['label'];
+        if (label is! String ||
+            !RegExp(r'^[a-zA-Z0-9 ._-]{1,48}$').hasMatch(label)) {
+          return;
+        }
+        user = _user!;
+        cancelInvite();
+        await store.authorize(user, label, token);
+        if (_closed) return;
+        status('Paired with $label.');
+      } else if (auth['invite'] == null) {
+        user = store.authenticate(token);
+      }
+      if (user == null || !users.names.contains(user)) {
         _failures++;
         _retry = DateTime.now().add(
           Duration(seconds: 1 << _failures.clamp(0, 5)),
@@ -219,12 +311,15 @@ class WifiHost {
       if (_closed) return;
       _failures = 0;
       status('Sharing progress with $user…');
-      await channel.send({'progress': await progress.snapshot()});
+      final current = progress();
+      final snapshot = await current.snapshot();
+      if (_closed || store.authenticate(token) != user) return;
+      await channel.send({'progress': snapshot});
       final incoming = await channel.read();
       if (_closed) return;
-      final count = await progress.merge(
+      final count = await current.merge(
         incoming['progress'] as ProgressMap,
-        cancelled: () => _closed,
+        cancelled: () => _closed || store.authenticate(token) != user,
       );
       await channel.send({'updated': count});
       if (!_closed) {
@@ -239,6 +334,7 @@ class WifiHost {
   }
 
   void close() {
+    cancelInvite();
     _closed = true;
     _udp?.close();
     _server?.close();
@@ -249,43 +345,52 @@ class WifiHost {
 Future<(int, int)> joinHost(
   String ip,
   String pin,
-  String user,
-  String password,
+  String token,
   ProgressSync progress, {
+  String? invite,
+  String? label,
+  Future<void> Function()? paired,
+  bool Function()? cancelled,
   int port = _port,
 }) async {
   final address = InternetAddress.tryParse(ip);
-  if (address == null || !_local(address)) {
-    throw const FormatException('Enter a local IPv4 address.');
-  }
-  final code = pin.replaceAll(RegExp(r'\s|-'), '').toLowerCase();
-  if (!RegExp(r'^[0-9a-f]{24}$').hasMatch(code)) {
-    throw const FormatException(
-      'Enter the 24-character code shown on the host.',
-    );
+  if (address == null ||
+      !_local(address) ||
+      !RegExp(r'^[0-9a-f]{64}$').hasMatch(pin)) {
+    throw const FormatException('Invalid pairing address or host identity.');
   }
   final socket = await SecureSocket.connect(
     address,
     port,
     context: SecurityContext(),
-    onBadCertificate: (certificate) => _pin(certificate.der) == code,
-    timeout: const Duration(seconds: 10),
+    onBadCertificate: (cert) => _pin(cert.der) == pin,
+    timeout: const Duration(seconds: 4),
   );
   final channel = _Channel(socket);
   try {
-    if (_pin(socket.peerCertificate!.der) != code) {
-      throw const FormatException('Incorrect host code.');
+    if (_pin(socket.peerCertificate!.der) != pin || cancelled?.call() == true) {
+      throw const HandshakeException();
     }
-    await channel.send({'user': user, 'password': password});
+    await channel.send({
+      'token': token,
+      if (invite != null) 'invite': invite,
+      if (label != null) 'label': label,
+    });
     final reply = await channel.read();
     if (reply['denied'] == true) {
-      throw const FormatException('Sign-in failed. Wait a moment and retry.');
+      throw const FormatException(
+        'Pairing expired or access was revoked. Scan a new QR code.',
+      );
     }
     final remote = reply['progress'] as ProgressMap;
-    await channel.send({'progress': await progress.snapshot()});
+    if (cancelled?.call() == true) throw const SocketException('Stopped');
+    await paired?.call();
+    final snapshot = await progress.snapshot();
+    if (cancelled?.call() == true) throw const SocketException('Stopped');
+    await channel.send({'progress': snapshot});
     final ack = await channel.read();
     final updated = ack['updated'] as int;
-    return (await progress.merge(remote), updated);
+    return (await progress.merge(remote, cancelled: cancelled), updated);
   } finally {
     channel.close();
   }

@@ -8,6 +8,7 @@ import 'package:poliplay/audiobooks.dart';
 import 'package:poliplay/m4b.dart';
 import 'package:poliplay/media_scanner.dart';
 import 'package:poliplay/music_queue.dart';
+import 'package:poliplay/music_player_page.dart';
 
 List<int> words(List<int> values) => [
   for (final v in values)
@@ -87,7 +88,7 @@ void main() {
       );
     },
   );
-  testWidgets('opening chapters preserves the library scroll offset', (
+  testWidgets('starting a book preserves the library scroll offset', (
     tester,
   ) async {
     const channel = MethodChannel('test/scrolled-book');
@@ -132,11 +133,8 @@ void main() {
     await player.start(player.shelf.books(recordings).first);
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Chapters'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Chapters'));
-    await tester.pumpAndSettle();
-    expect(storage.readState(context), isA<double>());
+    expect(find.text('Chapters'), findsNothing);
+    expect(storage.readState(context), offset);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -179,7 +177,18 @@ void main() {
       const channel = MethodChannel('test/book');
       final shelf = AudioShelf()..speed = 2;
       final song = audio('/song.mp3');
-      final queue = MusicQueue()
+      late MusicQueue queue;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MusicShell(
+            builder: (q) {
+              queue = q;
+              return const Scaffold(body: Text('Library'));
+            },
+          ),
+        ),
+      );
+      queue
         ..setLibrary([song])
         ..select(song);
       final p = BookPlayer(shelf, queue, channel: channel);
@@ -223,20 +232,20 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 800);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: AudiobookView(
-                player: p,
-                files: files,
-                classify: (_, _) {},
-                onStart: p.start,
-              ),
-            ),
-          ),
-        ),
-      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicPlayerPage), findsOneWidget);
+      expect(find.byTooltip('Next chapter'), findsOneWidget);
+      expect(find.text('Library'), findsOneWidget);
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pumpAndSettle();
+      expect(playing, isFalse);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      expect(playing, isTrue);
+      await tester.tap(find.byTooltip('Full screen'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('−15s'));
+      await tester.pumpAndSettle();
       expect(find.text('Book  00:09 / 00:20  ·  00:05 left'), findsOneWidget);
       expect(find.text('Chapter  00:09 / 00:10'), findsOneWidget);
       await tester.tap(find.text('−15s'));
@@ -244,6 +253,15 @@ void main() {
       await tester.tap(find.text('10 seconds'));
       await tester.pumpAndSettle();
       expect(shelf.back, 10);
+      await tester.ensureVisible(find.text('Chapters'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chapters'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListTile), findsWidgets);
+      await tester.tap(find.byTooltip('Minimize player'));
+      await tester.pumpAndSettle();
+      expect(find.text('Library'), findsOneWidget);
+      expect(find.byTooltip('Back 10 seconds'), findsOneWidget);
       await p.skip(3000);
       expect((p.index, pos, p.elapsed), (1, 2000, 12000));
       await p.skip(-4000);
@@ -263,7 +281,6 @@ void main() {
       expect(shelf.resume(book), (index: 0, offset: 0));
       await tester.pumpWidget(const SizedBox());
       p.dispose();
-      queue.dispose();
     },
   );
 }

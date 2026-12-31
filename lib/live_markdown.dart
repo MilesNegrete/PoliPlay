@@ -221,11 +221,11 @@ class _LiveMarkdownState extends State<LiveMarkdown> {
                       ? const BoxDecoration(
                           border: Border(left: BorderSide(width: 3)),
                         )
-                      : const BoxDecoration(
-                          color: Color(0xffedf4e6),
+                      : BoxDecoration(
+                          color: display.palette.wash,
                           border: Border(
                             left: BorderSide(
-                              color: Color(0xff617e3e),
+                              color: display.palette.accentInk,
                               width: 3,
                             ),
                           ),

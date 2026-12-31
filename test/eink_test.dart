@@ -7,6 +7,7 @@ import 'package:poliplay/video_history.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:poliplay/device.dart';
 import 'package:poliplay/eink.dart';
 import 'package:poliplay/reader_controls.dart';
 import 'package:flutter/services.dart';
@@ -86,6 +87,19 @@ void main() {
     expect(restored.covers, CoverStyle.grayscale);
     expect(restored.seconds, 30);
   });
+  test('color mode survives restart and yields to high contrast', () async {
+    final dir = await Directory.systemTemp.createTemp('poliplay-color');
+    addTearDown(() => dir.delete(recursive: true));
+    final initial = DisplaySettings(directory: dir)..colorMode = ColorMode.oled;
+    await initial.update();
+    final restored = DisplaySettings(directory: dir);
+    await restored.load();
+    expect(restored.colorMode, ColorMode.oled);
+    expect(restored.palette.paper, Colors.black);
+    restored.device.set(DeviceOption.contrast, true);
+    expect(restored.palette.paper, Colors.white);
+    expect(restored.palette.ink, Colors.black);
+  });
   testWidgets('appearance options fit a narrow Android screen', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);
@@ -108,6 +122,8 @@ void main() {
     display.enabled = false;
     display.video = VideoChoice.ask;
     display.seconds = 15;
+    display.colorMode = ColorMode.paper;
+    display.device.set(DeviceOption.contrast, false);
   });
   test('position throttling follows playback boundaries and static mode', () {
     expect(display.defer(0, 2000), isFalse);

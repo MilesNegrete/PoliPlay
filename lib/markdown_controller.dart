@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 /// refers to the same character for selection, IME input and passage links.
 class MarkdownController extends TextEditingController {
   bool? _ink;
+  ColorMode? _mode;
   String? _source;
   double? _size;
   List<TextSpan> _runs = const [];
@@ -17,8 +18,12 @@ class MarkdownController extends TextEditingController {
     required bool withComposing,
   }) {
     final size = style?.fontSize ?? 15;
-    if (_source != text || _size != size || _ink != display.enabled) {
+    if (_source != text ||
+        _size != size ||
+        _ink != display.enabled ||
+        _mode != display.colorMode) {
       _ink = display.enabled;
+      _mode = display.colorMode;
       _runs = _format(text, size);
       _source = text;
       _size = size;
@@ -73,12 +78,16 @@ class MarkdownController extends TextEditingController {
     r'(?<!\*)\*(?!\*)(?=\S)[^*]+?(?<!\s)\*|'
     r'(?<!\w)_(?=\S)[^_]+?(?<!\s)_(?!\w)',
   );
-  static const _accent = Color(0xff477036);
-  static const _muted = Color(0xff687665);
-  static const _code = TextStyle(
+  static Color get _accent =>
+      display.enabled ? Colors.black : display.palette.accentInk;
+  static Color get _muted =>
+      display.enabled ? Colors.black : display.palette.muted;
+  static TextStyle get _code => TextStyle(
     fontFamily: 'monospace',
-    backgroundColor: Color(0xffedf1e9),
-    color: Color(0xff743e32),
+    backgroundColor: display.enabled
+        ? const Color(0xffeeeeee)
+        : display.palette.wash,
+    color: display.enabled ? Colors.black : display.palette.ink,
   );
 
   static List<TextSpan> _format(String source, double size) {
@@ -91,6 +100,8 @@ class MarkdownController extends TextEditingController {
               ? null
               : const Color(0xffeeeeee),
         );
+      } else if (style.color == null) {
+        style = style.copyWith(color: display.palette.ink);
       }
       if (text.isNotEmpty) runs.add(TextSpan(text: text, style: style));
     }
@@ -113,13 +124,13 @@ class MarkdownController extends TextEditingController {
         continue;
       }
       if (line.trimLeft().startsWith('<!--')) {
-        add(line, const TextStyle(color: _muted));
+        add(line, TextStyle(color: _muted));
         continue;
       }
       var base = const TextStyle();
       final quote = _quote.firstMatch(line);
       if (quote != null) {
-        base = const TextStyle(color: _accent, fontStyle: FontStyle.italic);
+        base = TextStyle(color: _accent, fontStyle: FontStyle.italic);
         add(quote[0]!, base);
         line = line.substring(quote.end);
       }
@@ -148,7 +159,11 @@ class MarkdownController extends TextEditingController {
           '\\' => base,
           '`' => base.merge(_code),
           '[' || '!' => base.copyWith(
-            color: const Color(0xff256791),
+            color: display.enabled
+                ? Colors.black
+                : display.palette.brightness == Brightness.dark
+                ? const Color(0xFF8FCBEF)
+                : const Color(0xff256791),
             decoration: TextDecoration.underline,
           ),
           '~' => base.copyWith(decoration: TextDecoration.lineThrough),

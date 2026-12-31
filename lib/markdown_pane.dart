@@ -367,7 +367,7 @@ class MarkdownPaneState extends State<MarkdownPane> {
   );
 
   Widget _editor(bool split) => Material(
-    color: (display.enabled ? Colors.white : const Color(0xFFF7F7F3)),
+    color: display.palette.paper,
     child: SafeArea(
       top: false,
       child: Column(

@@ -18,11 +18,11 @@ When you play audio, Android can show playback controls and media information su
 
 ## Optional Wi-Fi progress sync
 
-When you choose **Find devices**, PoliPlay sends a discovery request on the local network. A sharing device responds so its network address can appear in the list. Discovery does not include credentials or library information.
+Choose **Host** to create a single-use QR code containing local addresses, a host certificate fingerprint and a random invitation valid for two minutes. Keep the code private. Scan it with the joining device’s camera or open a QR image. The app processes the QR image locally. The sync password stays on the host, which stores usernames and salted Argon2id password hashes.
 
-When you join a host, PoliPlay verifies the host code and sends your sync username and password through an encrypted connection to that device. The host stores local usernames and salted Argon2id password hashes. All authorized sync users share access to this library’s progress. You can remove users from the Host screen.
+Pairing enables automatic progress exchange while the apps are running. The host saves its TLS identity, a device label and a hash of each device credential. The joining device saves the host address, certificate fingerprint and its own credential. PoliPlay tries the saved address first and can broadcast a local discovery request if it changes. Discovery excludes credentials and library information. Authorized devices share the same library progress.
 
-During sync, the devices exchange media serials (which can include ISBNs), file fingerprints, reading positions and video resume times. The exchange excludes file paths, titles, media files, notes and daily reading counts. No sync data goes to a developer service. Stop sharing or leave the hosting screen to close the listener.
+During sync, the devices exchange media serials (which can include ISBNs), file fingerprints, reading positions and video resume times. The exchange excludes file paths, titles, media files, notes and daily reading counts. No sync data goes to a developer service. Leaving Settings keeps automatic sync enabled. Turn off **Automatic sync** on the host to close its listener. You can forget a host, revoke a device or remove a sync user in Wi-Fi progress sync.
 
 ## Optional ISBN lookup
 

@@ -122,4 +122,120 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets(
+    'phone banner hides Stop and full screen puts volume above the track',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+      late MusicQueue queue;
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        playbackChannel,
+        (call) async {
+          calls.add(call);
+          return {'path': 'song', 'playing': true};
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MusicShell(
+            builder: (q) {
+              queue = q;
+              return const Scaffold(body: Text('My library'));
+            },
+          ),
+        ),
+      );
+      const song = LibraryMediaFile(
+        path: 'song',
+        name: 'Title',
+        kind: MediaKind.music,
+      );
+      queue
+        ..setLibrary([song])
+        ..select(song);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Stop'), findsNothing);
+      expect(find.byTooltip('Full screen'), findsOneWidget);
+      await tester.tap(find.byTooltip('Full screen'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsOneWidget);
+      final stop = tester.getCenter(find.byTooltip('Stop'));
+      final minimize = tester.getCenter(find.byTooltip('Minimize player'));
+      final volume = tester.getTopLeft(find.byKey(const ValueKey('volume')));
+      expect(stop.dx, lessThan(minimize.dx));
+      expect(stop.dy, lessThan(volume.dy));
+      expect(minimize.dy, lessThan(volume.dy));
+      expect(volume.dy, lessThan(tester.getTopLeft(find.text('Title')).dy));
+      await tester.tap(find.byTooltip('Stop'));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'stop'), hasLength(1));
+      expect(find.byType(MusicPlayerPage), findsNothing);
+      expect(find.text('My library'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('full screen Play next banner opens the queue', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 720);
+    addTearDown(tester.view.reset);
+    late MusicQueue queue;
+    var path = 'one';
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      playbackChannel,
+      (call) async {
+        if (call.method == 'open') path = call.arguments['path'] as String;
+        return {'path': path, 'playing': true};
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MusicShell(
+          builder: (q) {
+            queue = q;
+            return const Scaffold(body: Text('My library'));
+          },
+        ),
+      ),
+    );
+    const first = LibraryMediaFile(
+      path: 'one',
+      name: 'First',
+      kind: MediaKind.music,
+    );
+    const second = LibraryMediaFile(
+      path: 'two',
+      name: 'Second',
+      kind: MediaKind.music,
+    );
+    queue
+      ..setLibrary([first, second])
+      ..select(first)
+      ..toggleFullScreen();
+    await tester.pumpAndSettle();
+    expect(find.text('Play next'), findsOneWidget);
+    expect(find.text('Second'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('play-next'))).dy,
+      greaterThan(
+        tester.getBottomLeft(find.byKey(const ValueKey('volume'))).dy,
+      ),
+    );
+    expect(
+      tester.getBottomLeft(find.byKey(const ValueKey('play-next'))).dy,
+      lessThan(tester.getTopLeft(find.text('First')).dy),
+    );
+    await tester.tap(find.byKey(const ValueKey('play-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Queue'), findsOneWidget);
+    expect(find.text('First'), findsWidgets);
+    expect(find.text('Second'), findsWidgets);
+    await tester.tap(find.text('Second').last);
+    await tester.pumpAndSettle();
+    expect(queue.current, second);
+    expect(find.text('Queue'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

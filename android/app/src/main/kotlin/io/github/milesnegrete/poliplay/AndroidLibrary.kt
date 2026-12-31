@@ -26,6 +26,7 @@ internal class AndroidLibrary(private val activity: Activity) {
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "pairFile" -> result.success(File(activity.noBackupFilesDir, "paired-devices.json").absolutePath)
             "pickFolder" -> pickFolder(call.argument<String>("initialUri"), call.argument<Boolean>("reconnect") == true, result)
             "unavailableFolders" -> {
                 val folders = call.argument<List<String>>("folders").orEmpty()

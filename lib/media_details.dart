@@ -1,4 +1,5 @@
 import 'media_serial.dart';
+import 'eink.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -80,7 +81,7 @@ class MediaDetails extends StatelessWidget {
           top: 4,
           right: 4,
           child: Material(
-            color: Colors.white,
+            color: display.palette.card,
             shape: const CircleBorder(),
             child: button,
           ),
