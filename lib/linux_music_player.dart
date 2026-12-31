@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'video_playback.dart';
+
 /// One local player per keyed music banner. The Dart queue handles repeat
 /// and track changes, just as it does for the Windows player.
 class LinuxMusicPlayer {
@@ -26,6 +28,7 @@ class LinuxMusicPlayer {
         case 'open':
           _path = args!['path'] as String;
           _error = null;
+          await configureLocalPlayback(player, _path!);
           await player.setVolume(_volume(args));
           await player.setRate(args['speed'] as double);
           if (_player == null) return {};

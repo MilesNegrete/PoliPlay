@@ -122,11 +122,25 @@ private final class SimulatorVideo: NSObject, FlutterPlatformView {
 
   init(_ frame: CGRect, _ id: Int64, _ args: [String: Any], _ messenger: FlutterBinaryMessenger) {
     player = AVPlayer(url: URL(fileURLWithPath: args["path"] as! String))
+    player.automaticallyWaitsToMinimizeStalling = false
     channel = FlutterMethodChannel(name: "poliplay/video/\(id)", binaryMessenger: messenger)
     super.init()
     controller.view.frame = frame
     controller.player = player
     controller.allowsPictureInPicturePlayback = false
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterError(code: "gone", message: "Video player closed", details: nil))
+        return
+      }
+      if call.method == "seek" {
+        let ms = (call.arguments as? NSNumber)?.int64Value ?? 0
+        self.player.seek(to: CMTime(value: ms, timescale: 1000))
+        result(nil)
+        return
+      }
+      result(FlutterMethodNotImplemented)
+    }
     let offset = (args["offset"] as? NSNumber)?.int64Value ?? 0
     status = player.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
       DispatchQueue.main.async {
@@ -150,6 +164,7 @@ private final class SimulatorVideo: NSObject, FlutterPlatformView {
   }
   func view() -> UIView { controller.view }
   deinit {
+    channel.setMethodCallHandler(nil)
     player.pause()
     if let observer { player.removeTimeObserver(observer) }
   }

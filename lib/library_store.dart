@@ -89,6 +89,29 @@ class LibrarySnapshot {
     );
   }
 
+  LibrarySnapshot merging(LibrarySnapshot incoming) {
+    List<T> merge<T>(
+      List<T> current,
+      List<T> extra,
+      String Function(T item) path,
+    ) {
+      final byPath = {for (final item in current) path(item): item};
+      for (final item in extra) {
+        byPath[path(item)] = item;
+      }
+      return byPath.values.toList()..sort(
+        (a, b) => path(a).toLowerCase().compareTo(path(b).toLowerCase()),
+      );
+    }
+
+    return LibrarySnapshot(
+      folderPath: incoming.folderPath ?? folderPath,
+      books: merge(books, incoming.books, (book) => book.path),
+      photos: merge(photos, incoming.photos, (photo) => photo.path),
+      mediaFiles: merge(mediaFiles, incoming.mediaFiles, (file) => file.path),
+    );
+  }
+
   Map<String, dynamic> toJson() => {
     'folderPath': folderPath,
     'books': books
@@ -170,6 +193,15 @@ class AndroidLibraryIndex {
           if (folder.folderPath != scanned.folderPath) folder,
         scanned,
       ]);
+
+  AndroidLibraryIndex mergingFolder(LibrarySnapshot partial) {
+    for (final folder in folders) {
+      if (folder.folderPath == partial.folderPath) {
+        return replacingFolder(folder.merging(partial));
+      }
+    }
+    return replacingFolder(partial);
+  }
 
   AndroidLibraryIndex replacingBook(EpubBook book) => AndroidLibraryIndex([
     for (final folder in folders)

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'book_cover.dart';
 import 'book_notes.dart';
 import 'linked_quote.dart';
 import 'local_pdf.dart';
@@ -247,6 +248,26 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     );
   }
 
+  Future<void> _setCover([PdfPage? target]) async {
+    if (!controller.isReady || total <= 0) return;
+    final pdfPage = target ?? controller.pages[page - 1];
+    final bytes = await pdfPageCover(pdfPage);
+    if (!mounted) return;
+    if (bytes == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This page could not be used as the cover.'),
+        ),
+      );
+      return;
+    }
+    await applyBookCover(
+      context,
+      widget.libraryPath ?? widget.source,
+      bytes,
+    );
+  }
+
   void _turn(int direction) {
     if (!controller.isReady) return;
     final target = direction > 0 ? _spread.last + 1 : _spread.first - 1;
@@ -304,8 +325,9 @@ class _PdfReaderPageState extends State<PdfReaderPage>
       customizeContextMenuItems: (params, items) {
         final save = widget.onMetadata;
         final selection = params.textSelectionDelegate;
-        if (save == null || !selection.isCopyAllowed) return;
-        if (selection.hasSelectedText) {
+        if (save != null &&
+            selection.isCopyAllowed &&
+            selection.hasSelectedText) {
           items.insert(
             0,
             ContextMenuButtonItem(
@@ -329,6 +351,16 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           useDocumentLayoutCoordinates: false,
         );
         if (hit == null) return;
+        items.add(
+          ContextMenuButtonItem(
+            label: 'Set as cover',
+            onPressed: () async {
+              params.dismissContextMenu();
+              await _setCover(hit.page);
+            },
+          ),
+        );
+        if (save == null || !selection.isCopyAllowed) return;
         for (final publisher in [false, true]) {
           final label = publisher ? 'Publisher page' : 'Title page';
           items.add(
@@ -429,6 +461,11 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           notesButton(highlight: selecting ? _highlight : null),
           markdownButton(),
           const ReaderVolumeButton(),
+          IconButton(
+            tooltip: 'Set as cover',
+            onPressed: total > 0 ? _setCover : null,
+            icon: const Icon(Icons.image_outlined),
+          ),
           PopupMenuButton<PdfZoom>(
             tooltip: 'PDF zoom',
             enabled: total > 0,

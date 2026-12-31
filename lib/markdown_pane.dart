@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'book_notes.dart';
 import 'note_location.dart';
 import 'linked_quote.dart';
+import 'media_link.dart';
 
 class MarkdownPane extends StatefulWidget {
   const MarkdownPane({
@@ -21,19 +22,34 @@ class MarkdownPane extends StatefulWidget {
     required this.reader,
     required this.onMarksChanged,
     this.onQuote,
+    this.onMediaLink,
+    this.backLabel = 'Back to book',
+    this.backIcon = Icons.menu_book,
+    this.linksLabel = 'Linked quotes',
+    this.emptyLinksMessage =
+        'Select a passage in a book and choose Insert linked quote.',
   });
   const MarkdownPane.standalone({
     super.key,
     required BookNotes notes,
     this.onQuote,
+    this.onMediaLink,
+    this.linksLabel = 'Linked quotes',
+    this.emptyLinksMessage =
+        'Select a passage in a book and choose Insert linked quote.',
   }) : book = notes,
        reader = null,
-       onMarksChanged = null;
+       onMarksChanged = null,
+       backLabel = 'Back to book',
+       backIcon = Icons.menu_book;
 
   final Future<void> Function(LinkedQuote)? onQuote;
+  final Future<void> Function(MediaLink)? onMediaLink;
   final BookNotes? book;
   final Widget? reader;
   final VoidCallback? onMarksChanged;
+  final String backLabel, linksLabel, emptyLinksMessage;
+  final IconData backIcon;
 
   @override
   State<MarkdownPane> createState() => MarkdownPaneState();
@@ -122,6 +138,10 @@ class MarkdownPaneState extends State<MarkdownPane> {
     }
   }
 
+  Future<void> insertMediaLink(MediaLink link) async {
+    await insertBlock(link.markdown);
+  }
+
   Future<void> insertQuote(LinkedQuote quote) async {
     if (widget.reader != null && !_visible) await toggle();
     if (!mounted || (widget.reader != null && !_visible)) return;
@@ -161,26 +181,38 @@ class MarkdownPaneState extends State<MarkdownPane> {
   }
 
   Future<void> _links() async {
-    final links = LinkedQuote.parse(_text.text);
-    final link = await showDialog<LinkedQuote>(
+    final quotes = LinkedQuote.parse(_text.text);
+    final media = MediaLink.parse(_text.text);
+    final choice = await showDialog<Object>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Linked quotes'),
+        title: Text(widget.linksLabel),
         content: SizedBox(
           width: 440,
           child: ListView(
             shrinkWrap: true,
             children: [
-              if (links.isEmpty)
-                const Text(
-                  'Select a passage in a book and choose Insert linked quote.',
-                ),
-              for (final link in links)
+              if (quotes.isEmpty && media.isEmpty)
+                Text(widget.emptyLinksMessage),
+              for (final link in quotes)
                 ListTile(
                   title: Text(link.label),
                   subtitle: Text(
                     link.text,
                     maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: () => Navigator.pop(ctx, link),
+                ),
+              for (final link in media)
+                ListTile(
+                  title: Text(link.label),
+                  subtitle: Text(
+                    link.isPhoto
+                        ? 'Photo'
+                        : formatMediaTime(link.milliseconds ?? 0),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   trailing: const Icon(Icons.open_in_new),
@@ -197,7 +229,8 @@ class MarkdownPaneState extends State<MarkdownPane> {
         ],
       ),
     );
-    if (link != null && mounted) await _follow(link);
+    if (choice is LinkedQuote && mounted) await _follow(choice);
+    if (choice is MediaLink && mounted) await _followMedia(choice);
   }
 
   void _tapLink() {
@@ -206,24 +239,31 @@ class MarkdownPaneState extends State<MarkdownPane> {
     final start = _text.text.lastIndexOf('\n', cursor - 1) + 1;
     final end = _text.text.indexOf('\n', cursor);
     final line = _text.text.substring(start, end < 0 ? _text.text.length : end);
-    final labelEnd = line.indexOf('](poliplay://quote/');
-    if (!line.startsWith('> [') ||
-        labelEnd < 0 ||
-        cursor < start + 2 ||
-        cursor > start + labelEnd + 1) {
+    final quoteEnd = line.indexOf('](poliplay://quote/');
+    if (line.startsWith('> [') &&
+        quoteEnd >= 0 &&
+        cursor >= start + 2 &&
+        cursor <= start + quoteEnd + 1) {
+      final prefix = _text.text.substring(0, start + line.length);
+      final boundary = prefix.lastIndexOf(RegExp(r'\r?\n\r?\n'));
+      final links = LinkedQuote.parse(
+        prefix.substring(boundary < 0 ? 0 : boundary),
+      );
+      if (links.isNotEmpty && links.last.label == line.substring(3, quoteEnd)) {
+        unawaited(_follow(links.last));
+      } else {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(missingPassage)));
+      }
       return;
     }
-    final prefix = _text.text.substring(0, start + line.length);
-    final boundary = prefix.lastIndexOf(RegExp(r'\r?\n\r?\n'));
-    final links = LinkedQuote.parse(
-      prefix.substring(boundary < 0 ? 0 : boundary),
-    );
-    if (links.isNotEmpty && links.last.label == line.substring(3, labelEnd)) {
-      unawaited(_follow(links.last));
-    } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text(missingPassage)));
+    final media = MediaLink.parse(line);
+    if (media.isEmpty) return;
+    final hrefStart = line.indexOf('](');
+    if (hrefStart < 0 || cursor < start || cursor > start + hrefStart + 1) {
+      return;
     }
+    unawaited(_followMedia(media.last));
   }
 
   Future<void> _follow(LinkedQuote link) async {
@@ -244,6 +284,34 @@ class MarkdownPaneState extends State<MarkdownPane> {
     }
     if (!mounted) return;
     await widget.onQuote!(link);
+    if (widget.reader == null && mounted && !_dirty) {
+      try {
+        await widget.book!.reload();
+        if (mounted) sync();
+      } catch (e) {
+        if (mounted) _status.value = 'Could not reload notes. $e';
+      }
+    }
+  }
+
+  Future<void> _followMedia(MediaLink link) async {
+    if (!await flush() || !mounted) return;
+    if (!link.valid) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text(missingMedia)));
+      return;
+    }
+    if (widget.onMediaLink == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text(missingMedia)));
+      return;
+    }
+    _focus.unfocus();
+    if (widget.reader != null && !_split) {
+      await toggle();
+    }
+    if (!mounted) return;
+    await widget.onMediaLink!(link);
     if (widget.reader == null && mounted && !_dirty) {
       try {
         await widget.book!.reload();
@@ -339,6 +407,21 @@ class MarkdownPaneState extends State<MarkdownPane> {
       }
       return;
     }
+    if (href.startsWith('poliplay://time/') ||
+        href.startsWith('poliplay://photo/')) {
+      final link =
+          MediaLink.parse(_text.text)
+              .where((q) => q.href == href)
+              .firstOrNull ??
+          MediaLink.fromHref(href);
+      if (link != null) {
+        await _followMedia(link);
+      } else {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(missingMedia)));
+      }
+      return;
+    }
     final uri = Uri.tryParse(href);
     if (uri != null && {'http', 'https', 'mailto'}.contains(uri.scheme)) {
       try {
@@ -408,9 +491,9 @@ class MarkdownPaneState extends State<MarkdownPane> {
                 NoteLocation(book: widget.book, beforeReveal: flush),
               if (widget.reader != null)
                 IconButton(
-                  tooltip: split ? 'Close Markdown' : 'Back to book',
+                  tooltip: split ? 'Close Markdown' : widget.backLabel,
                   onPressed: toggle,
-                  icon: Icon(split ? Icons.close : Icons.menu_book),
+                  icon: Icon(split ? Icons.close : widget.backIcon),
                 ),
             ],
           ),
@@ -442,7 +525,7 @@ class MarkdownPaneState extends State<MarkdownPane> {
                 child: TextButton.icon(
                   onPressed: _links,
                   icon: const Icon(Icons.link),
-                  label: const Text('Linked quotes'),
+                  label: Text(widget.linksLabel),
                 ),
               ),
             ],

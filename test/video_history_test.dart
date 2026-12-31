@@ -22,10 +22,11 @@ void main() {
     expect(restored.recent, [a, b]);
     expect(restored.resume(a).inMilliseconds, 3421);
     await restored.save(a, Duration.zero);
+    await restored.save(b, const Duration(seconds: 21), flush: false);
     final finished = VideoHistory();
     await finished.load(file);
     expect(finished.recent, [b]);
     expect(finished.resume(a), Duration.zero);
-    expect(finished.resume(b).inSeconds, 20);
+    expect(finished.resume(b).inSeconds, 21);
   });
 }

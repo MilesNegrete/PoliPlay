@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poliplay/artwork.dart';
+import 'package:poliplay/cbz_archive.dart';
 
 void main() {
   test(
@@ -24,4 +25,15 @@ void main() {
       expect(epubCover(file.path), [3, 4]);
     },
   );
+
+  test('CBZ uses a named cover before the first page', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final cbz = Archive()
+      ..addFile(ArchiveFile.bytes('page01.jpg', [1, 2]))
+      ..addFile(ArchiveFile.bytes('cover.jpg', [3, 4]));
+    final file = await File('${dir.path}/book.cbz')
+        .writeAsBytes(ZipEncoder().encode(cbz));
+    expect(cbzCover(file.path), [3, 4]);
+  });
 }

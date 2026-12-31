@@ -27,13 +27,19 @@ void main() {
       ..addFile(ArchiveFile.string('chapter.xhtml', '<p>Hello world</p>'));
     File('${root.path}/River.epub').writeAsBytesSync(ZipEncoder().encode(epub));
     File('${root.path}/Lake.jpg').writeAsBytesSync(const [1, 2, 3]);
+    File('${root.path}/Hero.cbz').writeAsBytesSync(
+      ZipEncoder().encode(
+        Archive()..addFile(ArchiveFile.bytes('1.png', const [1, 2, 3])),
+      ),
+    );
     File('${root.path}/Song.mp3').writeAsBytesSync(const [4, 5, 6]);
     File('${root.path}/Clip.mp4').writeAsBytesSync(const [7, 8, 9]);
 
     final snapshot = await LibraryScanner().scanFolder(root.path);
-    expect(snapshot.books.single.title, 'River');
-    expect(snapshot.books.single.author, 'Ada');
-    expect(snapshot.books.single.wordCount, 0);
+    expect(snapshot.books.map((book) => book.title), ['Hero', 'River']);
+    expect(snapshot.books.last.author, 'Ada');
+    expect(snapshot.books.last.wordCount, 0);
+    expect(snapshot.books.first.format, 'cbz');
     expect(snapshot.photos.single.name, 'Lake.jpg');
     expect(snapshot.mediaFiles.map((file) => file.kind), [
       MediaKind.video,
@@ -53,6 +59,27 @@ void main() {
       previous: first.copyWithBooks([reused]),
     );
     expect(second.books.single.title, 'Cached title');
+  });
+
+  test('scan loads the library in batches of five files', () async {
+    final root = await Directory.systemTemp.createTemp('poliplay-batch-');
+    addTearDown(() => root.delete(recursive: true));
+    for (var i = 1; i <= 12; i++) {
+      File('${root.path}/Photo${i.toString().padLeft(2, '0')}.jpg')
+          .writeAsBytesSync([i]);
+    }
+
+    final batches = <int>[];
+    final snapshot = await LibraryScanner().scanFolder(
+      root.path,
+      onBatch: (partial) => batches.add(
+        partial.books.length +
+            partial.photos.length +
+            partial.mediaFiles.length,
+      ),
+    );
+    expect(snapshot.photos, hasLength(12));
+    expect(batches, [5, 10, 12]);
   });
 
   test('EPUB metadata can be read without counting words', () async {

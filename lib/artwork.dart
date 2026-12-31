@@ -14,6 +14,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:xml/xml.dart';
 
 import 'android_library.dart';
+import 'book_cover.dart';
+import 'cbz_archive.dart';
 import 'media_scanner.dart';
 import 'zip_range.dart';
 
@@ -106,6 +108,32 @@ Future<Uint8List?> epubCoverFromUri(String uri) async {
   return images.values.firstOrNull;
 }
 
+Future<Uint8List?> cbzCoverFromUri(String uri) async {
+  final size = await AndroidLibrary.fileSize(uri);
+  Future<Uint8List> read(int offset, int length) =>
+      AndroidLibrary.readRange(uri, offset, length);
+  final pages = [
+    for (final entry in await zipListEntries(read, size))
+      if (isComicPageName(entry.name)) entry,
+  ]..sort((a, b) => naturalCompare(a.name, b.name));
+  final named = pages.where((entry) {
+    final base = entry.name.replaceAll('\\', '/').split('/').last.toLowerCase();
+    return base.contains('cover');
+  });
+  for (final entry in [...named, ...pages]) {
+    final bytes = await zipReadEntry(
+      read,
+      size,
+      entry,
+      maxCompressed: 12000000,
+    );
+    if (bytes != null && bytes.isNotEmpty && bytes.length < 12000000) {
+      return bytes;
+    }
+  }
+  return null;
+}
+
 // EXTH 201 gives the cover offset relative to the first image record.
 Uint8List? mobiCover(String path) {
   final file = File(path).openSync();
@@ -192,6 +220,13 @@ class Artwork extends StatelessWidget {
 
   Future<Uint8List?> _load() async {
     try {
+      if (kind == 'epub' ||
+          kind == 'mobi' ||
+          kind == 'pdf' ||
+          kind == 'cbz') {
+        final custom = await loadBookCover(path);
+        if (custom != null) return custom;
+      }
       final cached = await _cacheFile();
       if (cached != null && await cached.exists()) {
         final bytes = await cached.readAsBytes();
@@ -200,9 +235,15 @@ class Artwork extends StatelessWidget {
       Uint8List? bytes;
       if (kind == 'epub' && AndroidLibrary.isContentUri(path)) {
         bytes = await epubCoverFromUri(path);
-      } else if (kind == 'epub' || kind == 'mobi') {
+      } else if (kind == 'cbz' && AndroidLibrary.isContentUri(path)) {
+        bytes = await cbzCoverFromUri(path);
+      } else if (kind == 'epub' || kind == 'mobi' || kind == 'cbz') {
         final local = await AndroidLibrary.localFile(path);
-        bytes = await compute(kind == 'epub' ? epubCover : mobiCover, local);
+        bytes = await compute(switch (kind) {
+          'epub' => epubCover,
+          'cbz' => cbzCover,
+          _ => mobiCover,
+        }, local);
       } else if (Platform.isAndroid) {
         bytes = await const MethodChannel('poliplay/android_library')
             .invokeMethod<Uint8List>('artwork', {'uri': path, 'kind': kind});
@@ -243,7 +284,10 @@ class Artwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(listenable: display, builder: (_, _) => _cover());
+    return ListenableBuilder(
+      listenable: Listenable.merge([display, bookCoversChanged]),
+      builder: (_, _) => _cover(),
+    );
   }
 
   Widget _cover() {

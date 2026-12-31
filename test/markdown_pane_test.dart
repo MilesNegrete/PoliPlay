@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:poliplay/book_notes.dart';
 import 'package:poliplay/linked_quote.dart';
 import 'package:poliplay/markdown_pane.dart';
+import 'package:poliplay/media_link.dart';
 import 'package:poliplay/notes_library.dart';
 import 'package:poliplay/reader_controls.dart';
 
@@ -240,6 +241,51 @@ void main() {
       expect(book.writes, 0);
     },
   );
+
+  testWidgets('preview follows timestamp and photo links', (tester) async {
+    const moment = MediaLink(
+      kind: 'video',
+      source: '0123456789abcdef',
+      milliseconds: 754000,
+      label: '12:34',
+    );
+    const photo = MediaLink(
+      kind: 'photo',
+      source: 'cccccccccccccccc',
+      label: 'Sunset.jpg',
+    );
+    final book = _MemoryNotes()
+      ..markdown = '# Scene\n\n${moment.markdown}\n\n${photo.markdown}';
+    MediaLink? followed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MarkdownPane.standalone(
+            notes: book,
+            linksLabel: 'Linked moments',
+            onMediaLink: (link) async {
+              followed = link;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('12:34', findRichText: true).last);
+    await tester.pumpAndSettle();
+    expect(followed?.href, moment.href);
+    await tester.tap(find.text('Linked moments'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Sunset.jpg'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(followed?.isPhoto, isTrue);
+    expect(book.writes, 0);
+  });
 
   for (final damaged in [true, false]) {
     testWidgets('unavailable quote stays readable (damaged anchor: $damaged)', (

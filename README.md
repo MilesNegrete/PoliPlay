@@ -16,7 +16,7 @@ Open **More options → About PoliPlay** to see your version and build number, r
 
 ## Front end
 
-The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **Scan folder for all media** to add a folder. PoliPlay keeps every saved folder, including separate folders on the same volume and folders on other volumes. Open **Books**, **Audiobooks**, **Pictures**, **Music**, or **Video** to browse each collection. Supported files include EPUB, classic MOBI and PDF books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
+The front end is built with Flutter. Home shows estimated words read for the selected week, month, or year, library photo count, and the last selected media. Music listening time tracking is planned. Use **Scan folder for all media** to add a folder. Scanning reads files in batches of five and adds each finished batch to the library, so you can browse while a large folder is still being scanned. PoliPlay keeps every saved folder, including separate folders on the same volume and folders on other volumes. Open **Books**, **Audiobooks**, **Pictures**, **Music**, or **Video** to browse each collection. Supported files include EPUB, classic MOBI, PDF, and CBZ books, photos (JPEG, PNG, GIF, BMP, and WebP), common video formats (including MP4, MOV, MKV, AVI, and WebM), and audio formats (including MP3, M4A, WAV, FLAC, OGG, and Opus). The scanner reads book titles and authors from ebook metadata when available and falls back to the filename when metadata is missing or damaged. Select a book to open it in the built-in reader, or select a photo to view and zoom it. The reader restores your position and saves font size, font family, and light/dark mode. Links inside books navigate within the book; external links open in the system browser. The library index is saved in the user's application data directory and restored when PoliPlay starts; the media files stay in their original folders.
 
 ## Shelves and book series
 
@@ -29,6 +29,8 @@ In Books, use the pencil for a single book. Long-press a book or choose **More o
 Sort by **Series** to browse each series as one stacked tile. The front cover is the furthest book you have started, or the first book if the series is unread. Tap the tile to open that book. Long-press or right-click a series for **Edit Series Metadata**, **Jump to...**, and **Select**. Series metadata changes apply to every book in the series. **Jump to...** lists the books in order so you can open one or choose its position in the series.
 
 In Notes, Video, Music, and Pictures, long-press or right-click an item and choose **Edit Metadata**. Clear the shelf field to remove an item. Changes survive rescans at the same path. Book covers, embedded song artwork, and video previews are loaded locally when available.
+
+Right-click a book and choose **Change Cover** to pick a page or image from that book. In a PDF, right-click a page and choose **Set as cover**. In an EPUB or MOBI, right-click the page or use **Set as cover** to use an image from the current chapter. **Use original cover** restores the cover stored in the file. Custom covers stay on this device and follow the book if you move the file.
 
 ## Organizing book files on desktop
 
@@ -146,15 +148,15 @@ The Rust server is still planned for other media types; local media scanning cur
 
 ### Matching audiobooks to ebooks
 
-Rescan your library to index EPUB, MOBI and PDF metadata. In Audiobooks, use **Match ebook** beside a recording. Expand **Recording details** to correct the title or author and add an identifier, language, series or edition. Select a suggestion and confirm **Link**. **Later** leaves the decision open. Rejecting a suggestion hides it for that recording. **Show all for manual linking** includes rejected and unrelated editions. Reopen the dialog to unlink or replace a match.
+Rescan your library to index EPUB, MOBI, PDF and CBZ metadata. In Audiobooks, use **Match ebook** beside a recording. Expand **Recording details** to correct the title or author and add an identifier, language, series or edition. Select a suggestion and confirm **Link**. **Later** leaves the decision open. Rejecting a suggestion hides it for that recording. **Show all for manual linking** includes rejected and unrelated editions. Reopen the dialog to unlink or replace a match.
 
 From Books, select one book and choose **Add selected books → Linked audiobooks**, or use **Linked audiobooks** in the desktop details panel. Search for a recording, select it and confirm **Link**. Use **Listen** to open the recording. From **Match ebook**, choose **Read linked book** to open the ebook. Each audiobook file retains its own serial, and the SQLite export lists its ebook under `LinkedBookSerial`.
 
-Links are local and keep reading and listening positions independent. Moving files can break links. Classic, DRM-free MOBI books with uncompressed or PalmDOC text open in the reflowable reader. KF8-only and Huff/CDIC editions are unsupported. MOBI formatting and internal links may differ from the original. PDFs retain their page layout and support zoom, page navigation and automatic page resume. Metadata extraction is best effort, with filename fallback for missing, encrypted or unsupported metadata. Language and abridgment warnings depend on available tags and wording.
+Links are local and keep reading and listening positions independent. Moving files can break links. Classic, DRM-free MOBI books with uncompressed or PalmDOC text open in the reflowable reader. KF8-only and Huff/CDIC editions are unsupported. MOBI formatting and internal links may differ from the original. PDFs retain their page layout and support zoom, page navigation and automatic page resume. CBZ comics open as image pages with the same page turns, zoom, two-page spreads and resume. ComicInfo.xml supplies title, writer, series and number when present. Metadata extraction is best effort, with filename fallback for missing, encrypted or unsupported metadata. Language and abridgment warnings depend on available tags and wording.
 
 ### Page controls
 
-In EPUB, MOBI and PDF readers, press Left for the previous page or Right for the next. Tap the outer 28% of either side of the page to turn it. Right-to-left EPUBs reverse the tap zones. The center stays available for normal reading gestures.
+In EPUB, MOBI, PDF and CBZ readers, press Left for the previous page or Right for the next. Tap the outer 28% of either side of the page to turn it. Right-to-left EPUBs and CBZ files marked as manga reverse the tap zones. The center stays available for normal reading gestures.
 
 On Android, enable **Physical page-turn buttons** in Device & Appearance. Volume Up goes back and Volume Down advances while reading. Open a reader dialog or leave the reader to adjust sound normally. On iOS, tap the speaker icon to enable page turns from system volume changes for the current session. This also changes the sound level. At the minimum or maximum, pressing farther in that direction produces no change and cannot turn a page.
 
@@ -166,7 +168,7 @@ Each edition has a Markdown file under the app’s documents directory in `PoliP
 
 ### Editing Markdown while reading
 
-Use **Toggle Markdown editor** in the EPUB, MOBI or PDF toolbar. Drag the divider to resize the panes. Below 720 logical pixels, the editor replaces the book view until you choose **Back to book**. Closing and reopening the pane within the same reading session restores the editor cursor, scroll position and split width.
+Use **Toggle Markdown editor** in the EPUB, MOBI, PDF or CBZ toolbar. Drag the divider to resize the panes. Below 720 logical pixels, the editor replaces the book view until you choose **Back to book**. Closing and reopening the pane within the same reading session restores the editor cursor, scroll position and split width.
 
 Choose **Preview Markdown** (the eye icon) to render headings, lists, emphasis, code, blockquotes and links in the current draft. Tap or click a paragraph to edit its Markdown in place. Other paragraphs stay formatted. Select another paragraph or use the checkmark to render your changes. Use **＋ Add paragraph** to write at the end. Book passages stay protected while their comments remain editable. Choose **Edit Markdown** to return to the full source. Preview hides PoliPlay’s highlight markers and displays image descriptions without fetching images.
 
@@ -174,9 +176,17 @@ New highlights include a clickable **Chapter 3** or **Page 4** label beneath the
 
 Edits save after 600 ms of inactivity and when you close the pane. If the file changes on disk, the editor keeps your draft open. Copy any changes you want to keep before choosing **Reload from disk** and confirming **Discard and reload**.
 
+### Media notes
+
+Videos, photos, music, and audiobooks each have a Markdown notebook, stored beside book notes in `PoliPlay/Notes`. Use **Toggle Markdown editor** in the player or photo viewer. Drag the divider to keep the media and notes side by side. Below 720 logical pixels, the editor replaces the media until you go back.
+
+Choose **Insert timestamp** while a video, song, or audiobook is playing. PoliPlay writes a Markdown link such as `> [12:34](poliplay://time/video/…/754000)` at the cursor. Audiobook links keep the file and in-file time, so a multi-file recording stays in one notebook. Choose **Insert photo link** to add a link that reopens that picture. From the collapsed music banner, Notes expands the player and opens the editor.
+
+Tap a timestamp or photo label, or choose it from **Linked moments**, to jump back to that moment or photo. If the file has moved, the note stays readable and PoliPlay explains that the media cannot be opened.
+
 ### Notes library
 
-Open **Notes** in the sidebar or bottom navigation to see book notebooks and standalone notes, most recently edited first. Select a book notebook to edit the same Markdown file used in the reader. Choose **New note** to create a separate notebook without opening a book. The first Markdown heading provides the title. Use **Refresh notes** after editing files outside PoliPlay.
+Open **Notes** in the sidebar or bottom navigation to see book notebooks, media notebooks, and standalone notes, most recently edited first. Select a book or media notebook to edit the same Markdown file used beside that item. Choose **New note** to create a separate notebook without opening a book. The first Markdown heading provides the title. Use **Refresh notes** after editing files outside PoliPlay.
 
 On macOS and Windows, use the folder icon beside a note or in its editor to select its Markdown file in Finder or File Explorer. The folder icon beside **Refresh notes** opens the entire Notes folder.
 
@@ -186,7 +196,7 @@ Choose **Blank note** or **Cornell Notes** when creating a note. In an existing 
 
 To quote a passage, place the cursor in the book’s Markdown editor, select text in the reader, then choose **Highlight selection** → **Insert linked quote**. You can also insert a quote from an existing highlight. If the editor is closed it opens automatically. Insertions inside a managed highlight move to the end of that block to keep its markers intact.
 
-Tap the bracketed chapter or page label in the editor, or choose a passage from **Linked quotes**. PoliPlay checks the edition and selected text before navigating. The link uses a fingerprint of the library source and document positions. Moving or renaming the source may prevent the Notes library from locating it. The blockquote remains readable in any Markdown editor.
+Tap the bracketed chapter or page label in the editor, or choose a passage from **Linked quotes**. PoliPlay checks the edition and selected text before navigating. The link uses a fingerprint of the library source and document positions. Moving or renaming the source may prevent the Notes library from locating it. The blockquote remains readable in any Markdown editor. Timestamp and photo links in media notebooks work the same way from the Notes library.
 
 ## Android beta releases
 

@@ -18,6 +18,7 @@ import 'diagnostics.dart';
 import 'folder_setup.dart';
 import 'catalog.dart';
 import 'artwork.dart';
+import 'book_cover.dart';
 import 'organization.dart';
 
 import 'dart:async';
@@ -29,6 +30,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
 
 import 'android_library.dart';
 import 'audiobooks.dart';
@@ -36,6 +38,7 @@ import 'audiobook_view.dart';
 import 'epub_scanner.dart';
 import 'epub_reader_page.dart';
 import 'pdf_reader_page.dart';
+import 'cbz_reader_page.dart';
 import 'photo_scanner.dart';
 import 'media_scanner.dart';
 import 'library_scanner.dart';
@@ -47,11 +50,16 @@ import 'music_library.dart';
 import 'reader_state_store.dart';
 import 'notes_library.dart';
 import 'linked_quote.dart';
+import 'book_notes.dart';
+import 'media_link.dart';
+import 'media_note_controls.dart';
+import 'media_notes.dart';
 import 'video_history.dart';
 import 'video_page.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
   await display.initialize();
   runApp(PoliPlayApp(initialFile: Platform.isLinux ? args.firstOrNull : null));
 }
@@ -341,6 +349,7 @@ class _HomePageState extends State<HomePage> {
       _shelf.saved,
       _readerStateStore.moveBooks(paths),
       _libraryStore.saveIndex(next),
+      moveBookCovers(paths),
     ]);
   }
 
@@ -679,6 +688,8 @@ class _HomePageState extends State<HomePage> {
       },
     );
     widget.queue?.addListener(_trackChanged);
+    widget.queue?.openQuote = _openQuote;
+    widget.queue?.openMediaLink = _openMediaLink;
     unawaited(_historyReady);
     _restoreLibrary().then((_) async {
       if (!mounted) return;
@@ -855,6 +866,27 @@ class _HomePageState extends State<HomePage> {
                             onScanFolder: _scanFolder,
                           ),
                           if (_showShelfBar) shelfBar(),
+                          if (_isScanning &&
+                              !_isLoadingLibrary &&
+                              (_section == _Section.home
+                                  ? _books.isNotEmpty ||
+                                        _photos.isNotEmpty ||
+                                        _mediaFiles.isNotEmpty
+                                  : _sectionHasItems))
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                compact ? 20 : 38,
+                                8,
+                                compact ? 20 : 38,
+                                0,
+                              ),
+                              child: Text(
+                                _scanFound == 0
+                                    ? 'Scanning for media…'
+                                    : 'Scanning for media… $_scanFound found',
+                                style: TextStyle(color: _muted, fontSize: 13),
+                              ),
+                            ),
                           if (_sectionHasItems &&
                               selection == null &&
                               (_section == _Section.books ||
@@ -985,6 +1017,7 @@ class _HomePageState extends State<HomePage> {
         org: org,
         store: widget.notesStore,
         onQuote: _openQuote,
+        onMediaLink: _openMediaLink,
       );
     }
     if (_section == _Section.home) {
@@ -1023,16 +1056,6 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ],
                 ),
-              ),
-            ),
-          if (_isScanning)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _scanFound == 0
-                    ? 'Scanning for media…'
-                    : 'Scanning for media… $_scanFound found',
-                style: TextStyle(color: _muted, fontSize: 13),
               ),
             ),
           _HomeDashboard(
@@ -1472,6 +1495,88 @@ class _HomePageState extends State<HomePage> {
     await _openBook(book, quote: quote);
   }
 
+  LibraryMediaFile? _mediaBySource(String source) {
+    for (final file in _mediaFiles) {
+      if (mediaSourceKey(file.path) == source) return file;
+    }
+    return null;
+  }
+
+  LibraryPhoto? _photoBySource(String source) {
+    for (final photo in _photos) {
+      if (mediaSourceKey(photo.path) == source) return photo;
+    }
+    return null;
+  }
+
+  AudioBook? _audiobookBySource(String source) {
+    for (final book in _shelf.books(_mediaFiles)) {
+      if (LinkedQuote.sourceKey(book.id) == source) return book;
+    }
+    return null;
+  }
+
+  Future<void> _openMediaLink(MediaLink link) async {
+    if (!link.valid) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text(missingMedia)));
+      return;
+    }
+    if (link.isPhoto) {
+      final photo = _photoBySource(link.source);
+      if (photo == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(missingMedia)));
+        return;
+      }
+      await _openPhoto(photo);
+      return;
+    }
+    if (link.kind == 'audiobook') {
+      final book = _audiobookBySource(link.source);
+      final index =
+          book?.files.indexWhere(
+            (file) => mediaSourceKey(file.path) == link.file,
+          ) ??
+          -1;
+      if (book == null || index < 0) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(missingMedia)));
+        return;
+      }
+      await _startBook(book, followLink: true);
+      if (!mounted) return;
+      for (var i = 0; i < 50 && _player.busy; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!mounted || _player.book?.id != book.id) return;
+      await _player.seek(index, link.milliseconds!);
+      final queue = widget.queue;
+      if (queue != null && !queue.fullScreen) queue.toggleFullScreen();
+      return;
+    }
+    final file = _mediaBySource(link.source);
+    if (file == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text(missingMedia)));
+      return;
+    }
+    final start = Duration(milliseconds: link.milliseconds ?? 0);
+    if (link.kind == 'video' ||
+        file.kind == MediaKind.video ||
+        Platform.isIOS) {
+      await _openMediaFile(file, confirmed: true, startAt: start);
+      return;
+    }
+    final queue = widget.queue;
+    if (queue != null) {
+      queue.select(file, from: _songs, offset: start.inMilliseconds);
+      if (!queue.fullScreen) queue.toggleFullScreen();
+      return;
+    }
+    await _openMediaFile(file, startAt: start);
+  }
+
   Future<void> _countBookWords(EpubBook book, String localPath) async {
     try {
       final words = await _epubScanner.countWords(localPath);
@@ -1494,11 +1599,13 @@ class _HomePageState extends State<HomePage> {
     final String localPath;
     try {
       localPath = await AndroidLibrary.localFile(book.path);
-      if (book.format == 'pdf' &&
+      if ((book.format == 'pdf' || book.format == 'cbz') &&
           quote == null &&
           !await File(localPath).exists()) {
-        throw const FileSystemException(
-          'PDF unavailable. Reconnect the drive or rescan the library if you moved the file.',
+        throw FileSystemException(
+          book.format == 'cbz'
+              ? 'Comic unavailable. Reconnect the drive or rescan the library if you moved the file.'
+              : 'PDF unavailable. Reconnect the drive or rescan the library if you moved the file.',
         );
       }
       if (quote != null && !await File(localPath).exists()) {
@@ -1565,6 +1672,16 @@ class _HomePageState extends State<HomePage> {
                   libraryPath: selectedBook.path,
                 );
               }
+              if (selectedBook.format == "cbz") {
+                return CbzReaderPage(
+                  nextTitle: next?.title,
+                  quote: quote,
+                  path: localPath,
+                  title: selectedBook.title,
+                  source: AndroidLibrary.documentKey(selectedBook.path),
+                  libraryPath: selectedBook.path,
+                );
+              }
               return EpubReaderPage(
                 onMetadata: saveMetadata,
                 nextTitle: selectedBook.format == 'epub' ? next?.title : null,
@@ -1594,9 +1711,15 @@ class _HomePageState extends State<HomePage> {
       _ContinueItem(kind: 'photo', path: photo.path, title: photo.name),
     );
     if (!mounted) return;
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => PhotoViewer(photo: photo)));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PhotoViewer(
+          photo: photo,
+          onQuote: _openQuote,
+          onMediaLink: _openMediaLink,
+        ),
+      ),
+    );
   }
 
   bool _settingUp = false;
@@ -1678,14 +1801,16 @@ class _HomePageState extends State<HomePage> {
     await _startBook(audio);
   }
 
-  Future<void> _startBook(AudioBook book) async {
+  Future<void> _startBook(AudioBook book, {bool followLink = false}) async {
     if (_player.book?.id == book.id && _player.error == null) {
       final queue = widget.queue;
       if (queue != null && !queue.fullScreen) queue.toggleFullScreen();
       return;
     }
     final mark = _shelf.resume(book);
-    if (Platform.isAndroid && (mark.index > 0 || mark.offset > 0)) {
+    if (!followLink &&
+        Platform.isAndroid &&
+        (mark.index > 0 || mark.offset > 0)) {
       final resume = await chooseResume(
         context,
         book.title,
@@ -1743,6 +1868,7 @@ class _HomePageState extends State<HomePage> {
     LibraryMediaFile file, {
     List<LibraryMediaFile>? from,
     bool confirmed = false,
+    Duration? startAt,
   }) async {
     if (file.kind == MediaKind.video || Platform.isIOS) {
       final choice = !confirmed && file.kind == MediaKind.video
@@ -1750,7 +1876,10 @@ class _HomePageState extends State<HomePage> {
           : VideoChoice.video;
       if (!mounted || choice == null) return;
       await _historyReady;
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted ||
+          (startAt == null && ModalRoute.of(context)?.isCurrent != true)) {
+        return;
+      }
       final queue = widget.queue;
       if (choice == VideoChoice.audio && Platform.isAndroid && queue != null) {
         if (queue.current?.path == file.path && !queue.suspended) {
@@ -1762,7 +1891,7 @@ class _HomePageState extends State<HomePage> {
         queue.select(
           file,
           from: [file],
-          offset: _history.resume(file.path).inMilliseconds,
+          offset: (startAt ?? _history.resume(file.path)).inMilliseconds,
         );
         return;
       }
@@ -1771,12 +1900,18 @@ class _HomePageState extends State<HomePage> {
       } else {
         await MusicPlayerPage.pauseForVideo();
       }
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted ||
+          (startAt == null && ModalRoute.of(context)?.isCurrent != true)) {
+        return;
+      }
       final route = MaterialPageRoute<void>(
         builder: (_) => VideoPage(
           file: file,
           history: _history,
           audioOnly: choice == VideoChoice.audio,
+          startAt: startAt,
+          onQuote: _openQuote,
+          onMediaLink: _openMediaLink,
         ),
       );
       await Navigator.of(context, rootNavigator: true).push(route);
@@ -1786,8 +1921,8 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final playInBanner = widget.queue != null && file.kind == MediaKind.music;
-    int? offset;
-    if (Platform.isAndroid && playInBanner) {
+    int? offset = startAt?.inMilliseconds;
+    if (startAt == null && Platform.isAndroid && playInBanner) {
       try {
         final mark =
             await playbackChannel.invokeMethod<int>('bookmark', {
@@ -2260,8 +2395,9 @@ class _HomePageState extends State<HomePage> {
 
     final elapsed = Stopwatch()..start();
     var outcome = DiagnosticEvent.scanCompleted;
+    final baseline = _libraryIndex;
     try {
-      final previous = _libraryIndex.folders
+      final previous = baseline.folders
           .where((folder) => folder.folderPath == folderPath)
           .firstOrNull;
       void progress(int found) {
@@ -2269,18 +2405,29 @@ class _HomePageState extends State<HomePage> {
         setState(() => _scanFound = found);
       }
 
+      void loadBatch(LibrarySnapshot partial) {
+        if (!mounted) return;
+        final next = baseline.mergingFolder(partial);
+        setState(() {
+          _libraryIndex = next;
+          _showLibrary(next.library);
+        });
+      }
+
       final folder = AndroidLibrary.isContentUri(folderPath)
           ? await _scanAndroidFolder(
               folderPath,
               previous: previous,
               onProgress: progress,
+              onBatch: loadBatch,
             )
           : await _libraryScanner.scanFolder(
               folderPath,
               previous: previous,
               onProgress: progress,
+              onBatch: loadBatch,
             );
-      var next = _libraryIndex;
+      var next = baseline;
       if (reconnect != null && reconnect != folderPath) {
         next = next.withoutFolder(reconnect);
         if (!Platform.isAndroid) {
@@ -2326,7 +2473,11 @@ class _HomePageState extends State<HomePage> {
     } catch (error) {
       if (!mounted) return;
       outcome = DiagnosticEvent.scanFailed;
-      setState(() => _isScanning = false);
+      setState(() {
+        _libraryIndex = baseline;
+        _showLibrary(baseline.library);
+        _isScanning = false;
+      });
       if (!_folderPaths.contains(folderPath)) {
         try {
           if (AndroidLibrary.isContentUri(folderPath)) {
@@ -2373,14 +2524,12 @@ class _HomePageState extends State<HomePage> {
     String folderUri, {
     LibrarySnapshot? previous,
     void Function(int found)? onProgress,
+    void Function(LibrarySnapshot snapshot)? onBatch,
   }) async {
     final previousBooks = {
       for (final book in previous?.books ?? const <EpubBook>[]) book.path: book,
     };
-    final books =
-        <({String uri, String title, String format, int size, int modified})>[];
-    final photos = <LibraryPhoto>[];
-    final media = <LibraryMediaFile>[];
+    final pending = <_AndroidScanFile>[];
     for (final file in await AndroidLibrary.listFiles(folderUri)) {
       if (isIgnoredLibrarySidecar(file.name) ||
           isIgnoredLibrarySidecar(file.uri)) {
@@ -2391,70 +2540,139 @@ class _HomePageState extends State<HomePage> {
         final title = format == 'epub'
             ? EpubScanner.titleFromName(file.name)
             : file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
-        books.add((
-          uri: file.uri,
-          title: title,
-          format: format,
-          size: file.size,
-          modified: file.modified,
-        ));
-      } else if (PhotoScanner.supports(file.name)) {
-        photos.add(
-          LibraryPhoto(
-            path: file.uri,
-            name: file.name,
+        pending.add(
+          _AndroidScanFile.book(
+            uri: file.uri,
+            title: title,
+            format: format,
             size: file.size,
             modified: file.modified,
+          ),
+        );
+      } else if (PhotoScanner.supports(file.name)) {
+        pending.add(
+          _AndroidScanFile.photo(
+            LibraryPhoto(
+              path: file.uri,
+              name: file.name,
+              size: file.size,
+              modified: file.modified,
+            ),
           ),
         );
       } else {
         final kind = MediaScanner.kindFor(file.name, file.mimeType);
         if (kind != null) {
-          media.add(
-            LibraryMediaFile(
-              path: file.uri,
-              name: file.name,
-              kind: kind,
-              folder: file.folder,
-              size: file.size,
-              modified: file.modified,
+          pending.add(
+            _AndroidScanFile.media(
+              LibraryMediaFile(
+                path: file.uri,
+                name: file.name,
+                kind: kind,
+                folder: file.folder,
+                size: file.size,
+                modified: file.modified,
+              ),
             ),
           );
         }
       }
-      onProgress?.call(books.length + photos.length + media.length);
+      onProgress?.call(pending.length);
     }
-    final scanned = await mapLimit(books, 3, (file) async {
-      final cached = previousBooks[file.uri];
-      if (cached != null && cached.sameFile(file.size, file.modified)) {
-        return cached;
-      }
-      try {
-        return await _epubScanner.readBook(
-          file.uri,
-          source: file.uri,
-          format: file.format,
-          title: file.title,
-          size: file.size,
-          modified: file.modified,
-        );
-      } catch (_) {
-        return EpubBook(
-          path: file.uri,
-          title: file.title,
-          format: file.format,
-          size: file.size,
-          modified: file.modified,
-        );
-      }
-    });
-    return LibrarySnapshot(
+
+    final books = <EpubBook>[];
+    final photos = <LibraryPhoto>[];
+    final media = <LibraryMediaFile>[];
+    LibrarySnapshot snapshot() => LibrarySnapshot(
       folderPath: folderUri,
-      books: scanned,
+      books: books,
       photos: photos,
       mediaFiles: media,
     );
+
+    await forEachScanBatch(pending, (batch) async {
+      final scanned = await mapLimit(
+        [
+          for (final file in batch)
+            if (file.isBook) file,
+        ],
+        libraryScanBatchSize,
+        (file) async {
+          final cached = previousBooks[file.uri];
+          if (cached != null && cached.sameFile(file.size, file.modified)) {
+            return cached;
+          }
+          try {
+            return await _epubScanner.readBook(
+              file.uri,
+              source: file.uri,
+              format: file.format,
+              title: file.title,
+              size: file.size,
+              modified: file.modified,
+            );
+          } catch (_) {
+            return EpubBook(
+              path: file.uri,
+              title: file.title,
+              format: file.format,
+              size: file.size,
+              modified: file.modified,
+            );
+          }
+        },
+      );
+      var bookIndex = 0;
+      for (final file in batch) {
+        if (file.isBook) {
+          books.add(scanned[bookIndex++]);
+        } else if (file.photo != null) {
+          photos.add(file.photo!);
+        } else if (file.media != null) {
+          media.add(file.media!);
+        }
+      }
+      onBatch?.call(snapshot());
+    });
+    return snapshot();
   }
+}
+
+class _AndroidScanFile {
+  const _AndroidScanFile.book({
+    required this.uri,
+    required this.title,
+    required this.format,
+    required this.size,
+    required this.modified,
+  }) : photo = null,
+       media = null;
+
+  const _AndroidScanFile.photo(this.photo)
+    : uri = '',
+      title = '',
+      format = '',
+      size = 0,
+      modified = 0,
+      media = null;
+
+  const _AndroidScanFile.media(this.media)
+    : uri = '',
+      title = '',
+      format = '',
+      size = 0,
+      modified = 0,
+      photo = null;
+
+  final String uri;
+  final String title;
+  final String format;
+  final int size;
+  final int modified;
+  final LibraryPhoto? photo;
+  final LibraryMediaFile? media;
+
+  bool get isBook => photo == null && media == null;
 }
 
 enum _Section {
@@ -3283,11 +3501,23 @@ class _BookList extends StatelessWidget {
     }, books: books);
     void editSeries(List<EpubBook> members) =>
         org.editSeries(context, books, members.first.fields['series']!);
-    List<(String, VoidCallback)> seriesActions(List<EpubBook> members) => [
-      ('Edit Series Metadata', () => editSeries(members)),
-      ('Jump to...', () => _jumpTo(context, members)),
-      ('Select', () => toggleGroup(members.map((book) => book.path))),
-    ];
+    List<(String, VoidCallback)> seriesActions(List<EpubBook> members) {
+      final book = seriesCover(members, progress);
+      return [
+        ('Edit Series Metadata', () => editSeries(members)),
+        ('Jump to...', () => _jumpTo(context, members)),
+        ('Change Cover', () => chooseBookCover(context, book)),
+        ('Select', () => toggleGroup(members.map((item) => item.path))),
+      ];
+    }
+
+    List<(String, VoidCallback)>? bookMenu(EpubBook book) {
+      if (selection != null) return null;
+      return [
+        ('Edit Metadata', () => edit(book)),
+        ('Change Cover', () => chooseBookCover(context, book)),
+      ];
+    }
     bool groupSelected(List<EpubBook> members) =>
         members.every((book) => selection?.contains(book.path) ?? false);
     if (org.artworkViews.contains('books') && visible.isNotEmpty) {
@@ -3307,6 +3537,9 @@ class _BookList extends StatelessWidget {
             actions: series && selection == null
                 ? seriesActions(members)
                 : null,
+            menu: series
+                ? (selection == null ? seriesActions(members) : null)
+                : bookMenu(book),
             child: series
                 ? StackedArtworkTile(
                     covers: _stackCovers(members, book),
@@ -3352,6 +3585,9 @@ class _BookList extends StatelessWidget {
               ? (series ? editSeries(members) : edit(book))
               : (series ? toggleGroup(paths) : toggle(book.path)),
           actions: series && selection == null ? seriesActions(members) : null,
+          menu: series
+              ? (selection == null ? seriesActions(members) : null)
+              : bookMenu(book),
           child: Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Material(
@@ -3606,9 +3842,60 @@ class _PhotoGrid extends StatelessWidget {
   );
 }
 
-class PhotoViewer extends StatelessWidget {
-  const PhotoViewer({super.key, required this.photo});
+class PhotoViewer extends StatefulWidget {
+  const PhotoViewer({
+    super.key,
+    required this.photo,
+    this.notes,
+    this.onQuote,
+    this.onMediaLink,
+  });
   final LibraryPhoto photo;
+  final BookNotes? notes;
+  final Future<void> Function(LinkedQuote)? onQuote;
+  final Future<void> Function(MediaLink)? onMediaLink;
+
+  @override
+  State<PhotoViewer> createState() => _PhotoViewerState();
+}
+
+class _PhotoViewerState extends State<PhotoViewer>
+    with MediaNoteControls<PhotoViewer> {
+  @override
+  String get mediaBackLabel => 'Back to photo';
+  @override
+  IconData get mediaBackIcon => Icons.photo_outlined;
+  @override
+  Future<void> Function(LinkedQuote)? get followBookQuote => widget.onQuote;
+
+  @override
+  void initState() {
+    super.initState();
+    notebook = widget.notes;
+    if (notebook == null) {
+      unawaited(
+        loadMediaNotebook(
+          () => openFileNotebook(
+            kind: 'photo',
+            path: widget.photo.path,
+            title: widget.photo.name,
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<void> followMediaLink(MediaLink link) async {
+    if (link.isPhoto && link.source == mediaSourceKey(widget.photo.path)) {
+      return;
+    }
+    if (widget.onMediaLink != null) {
+      await widget.onMediaLink!(link);
+      return;
+    }
+    mediaNoteMessage(missingMedia);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -3616,18 +3903,33 @@ class PhotoViewer extends StatelessWidget {
     appBar: AppBar(
       backgroundColor: display.playerColor,
       foregroundColor: Colors.white,
-      title: Text(photo.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        widget.photo.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      actions: [
+        insertLinkButton(
+          tooltip: 'Insert photo link',
+          color: Colors.white,
+          link: () async =>
+              MediaLink.photo(path: widget.photo.path, name: widget.photo.name),
+        ),
+        markdownButton(color: Colors.white),
+      ],
     ),
-    body: Center(
-      child: InteractiveViewer(
-        minScale: 0.5,
-        maxScale: 5,
-        child: _LibraryImage(
-          path: photo.path,
-          fit: BoxFit.contain,
-          unavailable: const Text(
-            'Photo unavailable. Select the library folder again.',
-            style: TextStyle(color: Colors.white),
+    body: withMediaMarkdown(
+      Center(
+        child: InteractiveViewer(
+          minScale: 0.5,
+          maxScale: 5,
+          child: _LibraryImage(
+            path: widget.photo.path,
+            fit: BoxFit.contain,
+            unavailable: const Text(
+              'Photo unavailable. Select the library folder again.',
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ),
       ),

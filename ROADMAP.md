@@ -53,14 +53,13 @@ The Flutter app reads EPUBs, displays photos, indexes local music and plays vide
 ## Players and annotations
 
 4. **Music.** Implemented on Windows with albums, artists, playlists, search, shuffle, repeat, a persistent queue and a collapsible mini-player. System media commands support compatible headset controls. Output changes and audio interruptions pause playback. The reader and collapsed player use playback events without polling for progress. Remaining validation includes physical headset and interruption tests, plus feature parity on other platforms.
-
 5. **Audiobooks.** Give recordings a separate library and playback state. Support M4B chapters and ordered multi-file books. Show whole-book and chapter progress together, speed-adjusted time remaining, chapter navigation, configurable skips, speed, sleep timer and automatic resume. Allow manual correction of classification and file order.
 6. **Match books.** Scan accessible EPUB, MOBI and PDF metadata. Rank candidates by identifiers, title, author, language, series and edition. Ask before linking. Offer rejection, deferral, manual linking and unlinking. Remember rejected pairs and flag abridgments or translations.
 7. **Book notes and audio clips.** Deliver the Markdown notebook in stages 7a–7d below. Keep bookmarks and audio clips available independently. Let listeners mark a start and end, preview and adjust the interval, then save a reference to the original recording. Show corresponding text only when a reliable mapping exists.
 8. **Video.** Implemented local playback with fullscreen, seeking, embedded subtitles, audio track selection, speed controls and Continue Watching. Opening video pauses music and preserves the queue. Progress saves every ten seconds during playback and on pause, exit and backgrounding. Closing the player releases its decoder. Device validation remains for codecs, track switching and lifecycle events.
 
+## Pre-Streaming Housekeeping
 
-## Pre-Streaming Housekeeping 
 - **Mobile Menu Bar** Rather than having the menu bar for all the different libraries at the bottom, have it be a hideable sidebar.
 - **More Sort Options** for books. Sort by author and file location. 
 - **Export/import SQLite Database** export/import the SQLite Database so that users can modify it with scripts or AI or themselves.
@@ -70,6 +69,7 @@ The Flutter app reads EPUBs, displays photos, indexes local music and plays vide
 - **Hitting the back button on android closes the app**
 - **Playback speed video on Android does not works.** Always reverts to 1x speed.
 - **DONE!!!!**
+
 ## Phase 7 — Reading and note-taking
 
 - **7a. Highlight and annotate.** Select a passage, highlight it and add, edit or remove a comment. Save highlights and annotations in a readable Markdown (`.md`) file per book edition. Include stable passage anchors so highlights survive font and window changes. Use SQLite as a rebuildable index for these notes. Preserve external edits and flag conflicting changes before overwriting a file.
@@ -118,9 +118,9 @@ Link an ebook and recording, start listening from a selected passage, stop mid-c
 
 ### Playback and entertainment
 
-- **Sleep timer.** Stop playback after a set duration or at the end of a chapter.
-- **Video annotations.** Attach Markdown notes to timestamps and jump back to the scene.
-- **Audio annotations.** Bookmark and annotate moments in audiobooks and songs.
+- **Sleep timer.** Stop playback after a set duration or at the end of a chapter. ✓
+- **Video annotations.** Attach Markdown notes to timestamps and jump back to the scene. ✓ 
+- **Audio annotations.** Bookmark and annotate moments in audiobooks and songs. ✓
 - **Picture-in-picture.** Keep video visible while browsing the library.
 - **Synchronized lyrics.** Follow lyrics in time with music playback.
 - **Text-to-speech.** Read ebooks aloud without a separate audiobook recording.
@@ -131,7 +131,7 @@ Link an ebook and recording, start listening from a selected passage, stop mid-c
 
 ### Personalization and productivity
 
-- **Themes.** Let users choose an app-wide theme and remember their preference across sessions.
+- **Themes.** Let users choose an app-wide theme and remember their preference across sessions. 1/2 ✓
 - **Customizable dashboard.** Rearrange widgets and choose which statistics appear on Home.
 - **Reading goals.** Set targets for books, words, pages or reading time.
 - **Media statistics.** Explore reading, listening and viewing habits over time.

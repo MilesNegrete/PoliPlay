@@ -13,16 +13,23 @@ Future<Uint8List> readFileRange(String path, int offset, int length) async {
   }
 }
 
-Future<Map<String, Uint8List>> zipReadFiles(
-  RangeRead read,
-  int size,
-  bool Function(String name) want,
-) async {
-  if (size < 22) return {};
+class ZipDirectoryEntry {
+  const ZipDirectoryEntry({
+    required this.name,
+    required this.method,
+    required this.compressed,
+    required this.localOffset,
+  });
+  final String name;
+  final int method, compressed, localOffset;
+}
+
+Future<List<ZipDirectoryEntry>> zipListEntries(RangeRead read, int size) async {
+  if (size < 22) return [];
   final tailLength = size < 65557 ? size : 65557;
   final tail = await read(size - tailLength, tailLength);
   final eocd = _findEocd(tail);
-  if (eocd < 0) return {};
+  if (eocd < 0) return [];
   final data = ByteData.sublistView(tail);
   final entries = data.getUint16(eocd + 10, Endian.little);
   final directorySize = data.getUint32(eocd + 12, Endian.little);
@@ -30,11 +37,11 @@ Future<Map<String, Uint8List>> zipReadFiles(
   if (directoryOffset == 0xffffffff ||
       directorySize == 0xffffffff ||
       directoryOffset + directorySize > size) {
-    return {};
+    return [];
   }
   final directory = await read(directoryOffset, directorySize);
   final view = ByteData.sublistView(directory);
-  final found = <String, Uint8List>{};
+  final found = <ZipDirectoryEntry>[];
   var offset = 0;
   for (var i = 0; i < entries && offset + 46 <= directory.length; i++) {
     if (view.getUint32(offset, Endian.little) != 0x02014b50) break;
@@ -47,30 +54,64 @@ Future<Map<String, Uint8List>> zipReadFiles(
     final nameStart = offset + 46;
     final nameEnd = nameStart + nameLength;
     if (nameEnd > directory.length) break;
-    final name = String.fromCharCodes(directory.sublist(nameStart, nameEnd));
+    found.add(
+      ZipDirectoryEntry(
+        name: String.fromCharCodes(directory.sublist(nameStart, nameEnd)),
+        method: method,
+        compressed: compressed,
+        localOffset: localOffset,
+      ),
+    );
     offset = nameEnd + extraLength + commentLength;
-    if (!want(name) ||
-        compressed == 0xffffffff ||
-        localOffset == 0xffffffff ||
-        compressed > 8 * 1024 * 1024) {
-      continue;
-    }
-    final local = await read(localOffset, 30);
-    if (local.length < 30) continue;
-    final localView = ByteData.sublistView(local);
-    if (localView.getUint32(0, Endian.little) != 0x04034b50) continue;
-    final localName = localView.getUint16(26, Endian.little);
-    final localExtra = localView.getUint16(28, Endian.little);
-    final dataOffset = localOffset + 30 + localName + localExtra;
-    if (dataOffset + compressed > size) continue;
-    final payload = compressed == 0
-        ? Uint8List(0)
-        : await read(dataOffset, compressed);
-    found[name] = method == 0
-        ? payload
-        : method == 8
-        ? Uint8List.fromList(ZLibDecoder(raw: true).convert(payload))
-        : payload;
+  }
+  return found;
+}
+
+Future<Uint8List?> zipReadEntry(
+  RangeRead read,
+  int size,
+  ZipDirectoryEntry entry, {
+  int maxCompressed = 8 * 1024 * 1024,
+}) async {
+  if (entry.compressed == 0xffffffff ||
+      entry.localOffset == 0xffffffff ||
+      entry.compressed > maxCompressed) {
+    return null;
+  }
+  final local = await read(entry.localOffset, 30);
+  if (local.length < 30) return null;
+  final localView = ByteData.sublistView(local);
+  if (localView.getUint32(0, Endian.little) != 0x04034b50) return null;
+  final localName = localView.getUint16(26, Endian.little);
+  final localExtra = localView.getUint16(28, Endian.little);
+  final dataOffset = entry.localOffset + 30 + localName + localExtra;
+  if (dataOffset + entry.compressed > size) return null;
+  final payload = entry.compressed == 0
+      ? Uint8List(0)
+      : await read(dataOffset, entry.compressed);
+  return entry.method == 0
+      ? payload
+      : entry.method == 8
+      ? Uint8List.fromList(ZLibDecoder(raw: true).convert(payload))
+      : payload;
+}
+
+Future<Map<String, Uint8List>> zipReadFiles(
+  RangeRead read,
+  int size,
+  bool Function(String name) want, {
+  int maxCompressed = 8 * 1024 * 1024,
+}) async {
+  final found = <String, Uint8List>{};
+  for (final entry in await zipListEntries(read, size)) {
+    if (!want(entry.name)) continue;
+    final bytes = await zipReadEntry(
+      read,
+      size,
+      entry,
+      maxCompressed: maxCompressed,
+    );
+    if (bytes != null) found[entry.name] = bytes;
   }
   return found;
 }

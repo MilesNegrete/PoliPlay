@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'android_library.dart';
 import 'book_metadata.dart';
+import 'cbz_archive.dart';
 import 'media_scanner.dart';
 import 'work_pool.dart';
 import 'zip_range.dart';
@@ -68,6 +69,12 @@ class EpubScanner {
     if (lower.endsWith('.mobi') || type == 'application/x-mobipocket-ebook') {
       return 'mobi';
     }
+    if (lower.endsWith('.cbz') ||
+        type == 'application/vnd.comicbook+zip' ||
+        type == 'application/x-cbz' ||
+        type == 'application/x-comicbook+zip') {
+      return 'cbz';
+    }
     return null;
   }
 
@@ -101,6 +108,15 @@ class EpubScanner {
         size: size,
         modified: modified,
         countWords: countWords,
+      );
+    }
+    if (kind == 'cbz') {
+      return _readCbz(
+        path,
+        source: source,
+        title: title,
+        size: size,
+        modified: modified,
       );
     }
     final fallback =
@@ -295,6 +311,63 @@ class EpubScanner {
       package: XmlDocument.parse(utf8.decode(packageBytes)),
       wordCount: words,
     );
+  }
+
+  Future<EpubBook> _readCbz(
+    String path, {
+    String? source,
+    String? title,
+    int size = 0,
+    int modified = 0,
+  }) async {
+    final bookPath = source ?? path;
+    final fallback =
+        title ??
+        path
+            .split(Platform.pathSeparator)
+            .last
+            .replaceFirst(RegExp(r'\.[^.]+$'), '');
+    Map<String, String> fields = {};
+    try {
+      fields = await _readCbzFields(path);
+    } catch (_) {
+      /* Keep filename for unreadable metadata. */
+    }
+    return EpubBook(
+      path: bookPath,
+      title: fields['title'] ?? fallback,
+      author: fields['author'],
+      format: 'cbz',
+      fields: fields,
+      size: size,
+      modified: modified,
+    );
+  }
+
+  Future<Map<String, String>> _readCbzFields(String path) async {
+    if (!AndroidLibrary.isContentUri(path)) return cbzFields(path);
+    try {
+      final size = await AndroidLibrary.fileSize(path);
+      final files = await zipReadFiles(
+        (offset, length) => AndroidLibrary.readRange(path, offset, length),
+        size,
+        isComicInfoName,
+      );
+      for (final entry in files.entries) {
+        if (!isComicInfoName(entry.key)) continue;
+        return comicInfoFields(utf8.decode(entry.value, allowMalformed: true));
+      }
+    } catch (_) {}
+    final local = await AndroidLibrary.localFile(path, temporary: true);
+    try {
+      return cbzFields(local);
+    } finally {
+      try {
+        await File(local).delete();
+      } on FileSystemException {
+        // Android can evict temporary files from the app cache.
+      }
+    }
   }
 
   Future<Map<String, String>> _readOtherFields(String path, String kind) async {

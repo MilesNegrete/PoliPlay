@@ -1,3 +1,15 @@
+const libraryScanBatchSize = 5;
+
+Future<void> forEachScanBatch<T>(
+  List<T> items,
+  Future<void> Function(List<T> batch) handle,
+) async {
+  for (var i = 0; i < items.length; i += libraryScanBatchSize) {
+    final end = i + libraryScanBatchSize;
+    await handle(items.sublist(i, end > items.length ? items.length : end));
+  }
+}
+
 Future<List<T>> mapLimit<S, T>(
   Iterable<S> items,
   int limit,

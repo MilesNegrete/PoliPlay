@@ -11,13 +11,45 @@ import 'book_notes.dart';
 import 'markdown_pane.dart';
 import 'note_location.dart';
 import 'linked_quote.dart';
+import 'media_link.dart';
+
+enum NoteKind { standalone, book, video, music, audiobook, photo }
+
+NoteKind noteKind(String edition) {
+  if (edition.startsWith('note-')) return NoteKind.standalone;
+  if (edition.startsWith('video-')) return NoteKind.video;
+  if (edition.startsWith('music-')) return NoteKind.music;
+  if (edition.startsWith('audiobook-')) return NoteKind.audiobook;
+  if (edition.startsWith('photo-')) return NoteKind.photo;
+  return NoteKind.book;
+}
+
+String noteKindLabel(NoteKind kind) => switch (kind) {
+  NoteKind.standalone => 'Note',
+  NoteKind.book => 'Book notes',
+  NoteKind.video => 'Video notes',
+  NoteKind.music => 'Music notes',
+  NoteKind.audiobook => 'Audiobook notes',
+  NoteKind.photo => 'Photo notes',
+};
+
+IconData noteKindIcon(NoteKind kind) => switch (kind) {
+  NoteKind.standalone => Icons.description_outlined,
+  NoteKind.book => Icons.menu_book_rounded,
+  NoteKind.video => Icons.movie_outlined,
+  NoteKind.music => Icons.music_note_outlined,
+  NoteKind.audiobook => Icons.headphones_outlined,
+  NoteKind.photo => Icons.photo_outlined,
+};
 
 class NoteEntry {
   const NoteEntry(this.book, this.modified, this.preview);
   final BookNotes book;
   final DateTime modified;
   final String preview;
-  bool get fromBook => !book.edition.startsWith('note-');
+  NoteKind get kind => noteKind(book.edition);
+  bool get fromBook => kind == NoteKind.book;
+  bool get standalone => kind == NoteKind.standalone;
 }
 
 Future<List<NoteEntry>> listNotes(Directory directory) async {
@@ -99,9 +131,11 @@ class NotesLibrary extends StatefulWidget {
     this.org,
     this.store = const NotesStore(),
     this.onQuote,
+    this.onMediaLink,
   });
   final NotesStore store;
   final Future<void> Function(LinkedQuote)? onQuote;
+  final Future<void> Function(MediaLink)? onMediaLink;
   final Organization? org;
   @override
   State<NotesLibrary> createState() => _NotesLibraryState();
@@ -181,7 +215,21 @@ class _NotesLibraryState extends State<NotesLibrary> {
             appBar: AppBar(
               title: Text(book.title, overflow: TextOverflow.ellipsis),
             ),
-            body: MarkdownPane.standalone(notes: book, onQuote: widget.onQuote),
+            body: MarkdownPane.standalone(
+              notes: book,
+              onQuote: widget.onQuote,
+              onMediaLink: widget.onMediaLink,
+              linksLabel:
+                  noteKind(book.edition) == NoteKind.book ||
+                      noteKind(book.edition) == NoteKind.standalone
+                  ? 'Linked quotes'
+                  : 'Linked moments',
+              emptyLinksMessage:
+                  noteKind(book.edition) == NoteKind.book ||
+                      noteKind(book.edition) == NoteKind.standalone
+                  ? 'Select a passage in a book and choose Insert linked quote.'
+                  : 'Insert a timestamp or photo link from the media toolbar.',
+            ),
           ),
         ),
       );
@@ -258,7 +306,7 @@ class _NotesLibraryState extends State<NotesLibrary> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Create a note here or highlight a passage in a book. Both will appear here.',
+                    'Create a note here, highlight a book passage, or add notes from video, music, audiobooks, or photos.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: display.palette.muted,
@@ -295,9 +343,7 @@ class _NotesLibraryState extends State<NotesLibrary> {
                         leading: CircleAvatar(
                           backgroundColor: display.palette.wash,
                           child: Icon(
-                            entry.fromBook
-                                ? Icons.menu_book_rounded
-                                : Icons.description_outlined,
+                            noteKindIcon(entry.kind),
                             color: display.palette.accentInk,
                           ),
                         ),
@@ -309,7 +355,7 @@ class _NotesLibraryState extends State<NotesLibrary> {
                         ),
                         subtitle: Text(
                           [
-                            entry.fromBook ? 'Book notes' : 'Note',
+                            noteKindLabel(entry.kind),
                             if (entry.preview.isNotEmpty) entry.preview,
                           ].join('  ·  '),
                           maxLines: 1,

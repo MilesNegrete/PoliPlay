@@ -604,17 +604,19 @@ class MediaMenu extends StatelessWidget {
     required this.child,
     required this.edit,
     this.actions,
+    this.menu,
   });
   final Widget child;
   final VoidCallback? select;
   final VoidCallback edit;
   final List<(String, VoidCallback)>? actions;
+  final List<(String, VoidCallback)>? menu;
   @override
   Widget build(BuildContext context) {
     Future<void> open(Offset point) async {
       final overlay =
           Overlay.of(context).context.findRenderObject()! as RenderBox;
-      final items = actions ?? [('Edit Metadata', edit)];
+      final items = menu ?? actions ?? [('Edit Metadata', edit)];
       final action = await showMenu<int>(
         context: context,
         position: RelativeRect.fromRect(

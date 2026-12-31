@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:poliplay/book_cover.dart';
 import 'package:poliplay/pdf_reader_page.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -71,6 +72,9 @@ void main() {
     expect(image?.width, 100);
     expect(image!.pixels.toSet().length, greaterThan(1));
     image.dispose();
+    final cover = await pdfPageCover(doc.pages.single);
+    expect(cover, isNotNull);
+    expect(cover!.length, greaterThan(8));
   });
   test('missing and empty PDFs explain how to recover', () async {
     final folder = await Directory.systemTemp.createTemp();

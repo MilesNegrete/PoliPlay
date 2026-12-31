@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'audiobooks.dart';
+import 'linked_quote.dart';
+import 'media_link.dart';
 import 'media_scanner.dart';
 import 'video_history.dart';
 
@@ -123,6 +125,8 @@ class MusicQueue extends ChangeNotifier {
 
   VideoHistory? videoHistory;
   VoidCallback? showVideo;
+  Future<void> Function(MediaLink)? openMediaLink;
+  Future<void> Function(LinkedQuote)? openQuote;
   int? startOffset;
   void select(
     LibraryMediaFile song, {

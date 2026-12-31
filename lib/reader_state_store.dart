@@ -94,8 +94,10 @@ class ReaderStateStore {
     final positions = data['positions'];
     if (positions is Map) {
       for (final entry in paths.entries) {
-        final old = positions.remove('pdf:${entry.key}');
-        if (old != null) positions['pdf:${entry.value}'] = old;
+        for (final prefix in ['pdf', 'cbz']) {
+          final old = positions.remove('$prefix:${entry.key}');
+          if (old != null) positions['$prefix:${entry.value}'] = old;
+        }
       }
     }
     final started = data['started'];

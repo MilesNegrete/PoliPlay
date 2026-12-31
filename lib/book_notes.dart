@@ -45,10 +45,15 @@ class BookNotes {
     return Directory('${root.path}/PoliPlay/Notes').create(recursive: true);
   }
 
-  static Future<BookNotes> open(String identity, String title) async {
+  static Future<BookNotes> open(
+    String identity,
+    String title, {
+    String prefix = '',
+  }) async {
+    final hash = sha256.convert(utf8.encode(identity)).toString();
     final store = BookNotes(
       await notesDirectory(),
-      sha256.convert(utf8.encode(identity)).toString(),
+      prefix.isEmpty ? hash : '$prefix$hash',
       title,
     );
     await store.reload();

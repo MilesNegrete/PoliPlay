@@ -20,7 +20,7 @@ class VideoHistory {
     }
   }
 
-  Future<void> save(String path, Duration position) {
+  Future<void> save(String path, Duration position, {bool flush = true}) {
     _positions.remove(path);
     if (position > Duration.zero) _positions[path] = position.inMilliseconds;
     final file = _file;
@@ -30,7 +30,7 @@ class VideoHistory {
     final snapshot = jsonEncode(_positions);
     final write = _writes.then((_) async {
       final temp = File('${file.path}.tmp');
-      await temp.writeAsString(snapshot, flush: true);
+      await temp.writeAsString(snapshot, flush: flush);
       await temp.rename(file.path);
     });
     _writes = write.catchError((Object _) {});

@@ -147,7 +147,7 @@ void main() {
     expect(reopened.notes.single.comment, 'My comment');
     expect(reopened.notes.single.anchor, {'page': 8});
     expect(reopened.notes.single.quote, 'Selected text');
-    final draft = (await listNotes(root)).singleWhere((n) => !n.fromBook).book;
+    final draft = (await listNotes(root)).singleWhere((n) => n.standalone).book;
     await draft.reload();
     expect(draft.markdown, note.markdown);
   });

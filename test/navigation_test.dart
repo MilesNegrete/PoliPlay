@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -299,4 +300,32 @@ void main() {
       }
     });
   }
+
+  testWidgets('right click a book offers Change Cover', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          notesStore: _Notes(),
+          libraryStore: _Library(),
+          readerStateStore: _Reader(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(ListView), matching: find.text('Books')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.text('A novel'),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Metadata'), findsOneWidget);
+    expect(find.text('Change Cover'), findsOneWidget);
+  });
 }

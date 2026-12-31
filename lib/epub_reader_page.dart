@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:galley/galley.dart' as galley;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'book_cover.dart';
 import 'book_notes.dart';
 import 'linked_quote.dart';
 import 'note_controls.dart';
@@ -641,6 +642,49 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     );
   }
 
+  String get _coverPath =>
+      widget.libraryPath ?? widget.source ?? widget.path;
+
+  Future<void> _setCover() async {
+    final book = _book;
+    if (book == null) return;
+    final spine =
+        _controller.value.chapter?.spineIndex ??
+        _controller.value.position?.spineIndex ??
+        0;
+    var candidates = await chapterCoverCandidates(book, spine);
+    if (candidates.isEmpty) candidates = manifestCoverCandidates(book);
+    if (mounted) await offerCoverChoices(context, _coverPath, candidates);
+  }
+
+  Future<void> _readerMenu(Offset point) async {
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final selection = _controller.selection.value;
+    final save = widget.onMetadata;
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        overlay.globalToLocal(point) & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        if (save != null &&
+            selection != null &&
+            selection.text.trim().isNotEmpty)
+          const PopupMenuItem(value: 'metadata', child: Text('Add metadata')),
+        const PopupMenuItem(value: 'cover', child: Text('Set as cover')),
+      ],
+    );
+    if (!mounted || action == null) return;
+    if (action == 'cover') {
+      await _setCover();
+      return;
+    }
+    if (save != null && selection != null) {
+      await reviewMetadata(context, save, selection: selection.text);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ReaderControls(
     enabled: !_isOpening && _error == null && _book != null,
@@ -716,6 +760,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
             onPressed: _book == null || _isOpening ? null : _showContents,
             icon: const Icon(Icons.format_list_bulleted_rounded),
           ),
+          IconButton(
+            tooltip: 'Set as cover',
+            onPressed: _book == null || _isOpening ? null : _setCover,
+            icon: const Icon(Icons.image_outlined),
+          ),
         ],
       ),
       body: withMarkdown(
@@ -782,45 +831,10 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                           select: _controller.select,
                         ),
                         builder: (context, selection, child) {
-                          final save = widget.onMetadata;
-                          if (save == null ||
-                              selection == null ||
-                              selection.text.trim().isEmpty) {
-                            return GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              child: child,
-                            );
-                          }
-                          Future<void> menu(Offset point) async {
-                            final overlay =
-                                Overlay.of(context).context.findRenderObject()!
-                                    as RenderBox;
-                            final add = await showMenu<bool>(
-                              context: context,
-                              position: RelativeRect.fromRect(
-                                overlay.globalToLocal(point) & Size.zero,
-                                Offset.zero & overlay.size,
-                              ),
-                              items: const [
-                                PopupMenuItem(
-                                  value: true,
-                                  child: Text('Add metadata'),
-                                ),
-                              ],
-                            );
-                            if (add == true && context.mounted) {
-                              await reviewMetadata(
-                                context,
-                                save,
-                                selection: selection.text,
-                              );
-                            }
-                          }
-
                           return GestureDetector(
                             behavior: HitTestBehavior.translucent,
-                            onSecondaryTapUp: (d) => menu(d.globalPosition),
-                            onLongPressStart: (d) => menu(d.globalPosition),
+                            onSecondaryTapUp: (d) =>
+                                _readerMenu(d.globalPosition),
                             child: child,
                           );
                         },

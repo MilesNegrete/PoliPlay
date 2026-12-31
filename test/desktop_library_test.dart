@@ -121,6 +121,36 @@ void main() {
     );
   });
 
+  test('scan batches merge into a folder without dropping earlier items', () {
+    final books = folder(
+      '/Volumes/A/Books',
+      books: const [EpubBook(path: '/Volumes/A/Books/One.epub', title: 'One')],
+    );
+    final index = AndroidLibraryIndex([books]);
+    final firstBatch = index.mergingFolder(
+      folder(
+        '/Volumes/A/Books',
+        books: const [
+          EpubBook(path: '/Volumes/A/Books/Two.epub', title: 'Two'),
+        ],
+      ),
+    );
+    expect(firstBatch.library.books.map((book) => book.title), ['One', 'Two']);
+    final added = const AndroidLibraryIndex().mergingFolder(
+      folder(
+        '/Volumes/A/Music',
+        mediaFiles: const [
+          LibraryMediaFile(
+            path: '/Volumes/A/Music/Song.mp3',
+            name: 'Song.mp3',
+            kind: MediaKind.music,
+          ),
+        ],
+      ),
+    );
+    expect(added.library.mediaFiles, hasLength(1));
+  });
+
   test('saved AppleDouble sidecars are dropped when the library loads', () {
     final snapshot = LibrarySnapshot.fromJson({
       'folderPath': '/Volumes/BulkSSD/Movies',

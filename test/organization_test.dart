@@ -120,4 +120,42 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'right click can offer Change Cover while long press still selects',
+    (tester) async {
+      var selected = false;
+      var changed = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaMenu(
+              select: () => selected = true,
+              edit: () {},
+              menu: [
+                ('Edit Metadata', () {}),
+                ('Change Cover', () => changed = true),
+              ],
+              child: const Text('Alpha'),
+            ),
+          ),
+        ),
+      );
+      await tester.longPress(find.text('Alpha'));
+      await tester.pumpAndSettle();
+      expect(selected, isTrue);
+      expect(find.text('Change Cover'), findsNothing);
+
+      await tester.tap(
+        find.text('Alpha'),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Metadata'), findsOneWidget);
+      await tester.tap(find.text('Change Cover'));
+      await tester.pumpAndSettle();
+      expect(changed, isTrue);
+    },
+  );
 }

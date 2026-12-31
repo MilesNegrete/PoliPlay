@@ -35,4 +35,59 @@ void main() {
       expect(await first.file.readAsString(), '# A novel\n\n');
     },
   );
+
+  test(
+    'media notebooks stay labeled apart from books and standalone notes',
+    () async {
+      final directory = await Directory.systemTemp.createTemp();
+      addTearDown(() => directory.delete(recursive: true));
+      await BookNotes(
+        directory,
+        'edition',
+        'A novel',
+      ).saveMarkdown('# A novel\n\n');
+      await BookNotes(
+        directory,
+        'video-${'a' * 64}',
+        'A film',
+      ).saveMarkdown('# A film\n\n');
+      await BookNotes(
+        directory,
+        'music-${'b' * 64}',
+        'A song',
+      ).saveMarkdown('# A song\n\n');
+      await BookNotes(
+        directory,
+        'audiobook-${'c' * 64}',
+        'A recording',
+      ).saveMarkdown('# A recording\n\n');
+      await BookNotes(
+        directory,
+        'photo-${'d' * 64}',
+        'A photo',
+      ).saveMarkdown('# A photo\n\n');
+      await createNote(directory, 'Ideas');
+      final entries = await listNotes(directory);
+      expect(
+        {for (final entry in entries) entry.kind},
+        {
+          NoteKind.book,
+          NoteKind.video,
+          NoteKind.music,
+          NoteKind.audiobook,
+          NoteKind.photo,
+          NoteKind.standalone,
+        },
+      );
+      expect(noteKindLabel(NoteKind.video), 'Video notes');
+      expect(
+        entries.singleWhere((entry) => entry.fromBook).book.title,
+        'A novel',
+      );
+      expect(
+        entries.singleWhere((entry) => entry.standalone).book.title,
+        'Ideas',
+      );
+    },
+  );
 }

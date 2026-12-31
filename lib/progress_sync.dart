@@ -46,8 +46,8 @@ class ProgressSync {
 
   // Use the same local lookup as each reader, including pre-sync saves.
   Future<String?> _readerKey(EpubBook book) async {
-    if (book.format == 'pdf') {
-      return 'pdf:${AndroidLibrary.documentKey(book.path)}';
+    if (book.format == 'pdf' || book.format == 'cbz') {
+      return '${book.format}:${AndroidLibrary.documentKey(book.path)}';
     }
     final stamp = (book.path, book.size, book.modified);
     if (cache.readerKeys.containsKey(stamp)) return cache.readerKeys[stamp];
@@ -98,13 +98,11 @@ class ProgressSync {
     final state = await reader.load();
     final result = <String, dynamic>{};
     for (final book in books) {
-      if (book.format != 'pdf' && !state.started.containsKey(book.path)) {
+      final paged = book.format == 'pdf' || book.format == 'cbz';
+      if (!paged && !state.started.containsKey(book.path)) {
         continue;
       }
-      final saved = _reading(
-        state.positions[await _readerKey(book)],
-        book.format == 'pdf',
-      );
+      final saved = _reading(state.positions[await _readerKey(book)], paged);
       if (saved == null) continue;
       final key = await _key(
         book.path,
@@ -147,11 +145,12 @@ class ProgressSync {
         book.size,
         book.modified,
       );
-      final saved = _reading(remote[key], book.format == 'pdf');
+      final paged = book.format == 'pdf' || book.format == 'cbz';
+      final saved = _reading(remote[key], paged);
       if (saved == null) continue;
       final local = await _readerKey(book);
       if (local == null) continue;
-      final current = _reading(state.positions[local], book.format == 'pdf');
+      final current = _reading(state.positions[local], paged);
       if (current != null && current['progress'] >= saved['progress']) continue;
       if (cancelled?.call() == true) return count;
       await reader.savePosition(

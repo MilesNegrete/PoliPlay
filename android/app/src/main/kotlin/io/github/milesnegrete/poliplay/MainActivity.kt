@@ -71,7 +71,9 @@ class MainActivity : FlutterActivity() {
         return when (event.action) {
             DragEvent.ACTION_DRAG_STARTED -> !importing && event.clipDescription?.let {
                 it.hasMimeType("audio/*") || it.hasMimeType("video/*") || it.hasMimeType("image/*") ||
-                    it.hasMimeType("application/pdf") || it.hasMimeType("application/epub+zip")
+                    it.hasMimeType("application/pdf") || it.hasMimeType("application/epub+zip") ||
+                    it.hasMimeType("application/vnd.comicbook+zip") || it.hasMimeType("application/x-cbz") ||
+                    it.hasMimeType("application/zip")
             } == true
             DragEvent.ACTION_DROP -> {
                 if (importing) return false
@@ -87,7 +89,7 @@ class MainActivity : FlutterActivity() {
                             val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                                 ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return@runCatching false
                             if (name.startsWith(".") || File(name).name != name || name.substringAfterLast('.').lowercase() !in
-                                "epub pdf mobi jpg jpeg png webp gif bmp mp4 m4v mov mkv avi webm mpeg mpg wmv 3gp ts m2ts vob ogv flv mp3 m4a m4b aac wav flac ogg opus wma aiff alac ape mid midi amr 3ga".split(" ")) return@runCatching false
+                                "epub pdf mobi cbz jpg jpeg png webp gif bmp mp4 m4v mov mkv avi webm mpeg mpg wmv 3gp ts m2ts vob ogv flv mp3 m4a m4b aac wav flac ogg opus wma aiff alac ape mid midi amr 3ga".split(" ")) return@runCatching false
                             folder.mkdirs()
                             var target = File(folder, name)
                             var i = 2
