@@ -53,12 +53,12 @@ class _BookOrganizerState extends State<BookOrganizer> {
         return;
       }
       if (Platform.isMacOS) {
-        final grant = await FilePicker.platform.getDirectoryPath(
+        final grant = await FilePicker.pickDirectory(
           dialogTitle: 'Select the library folder to allow moves',
           initialDirectory: widget.root,
         );
         if (grant == null) return;
-        if (!p.equals(grant, widget.root)) {
+        if (!p.equals(grant.toFilePath(), widget.root)) {
           message = 'Select the library folder shown above.';
           return;
         }

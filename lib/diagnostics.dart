@@ -159,13 +159,11 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
       if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: report));
       } else {
-        final mobile = Platform.isAndroid || Platform.isIOS;
-        final path = await FilePicker.platform.saveFile(
+        final path = await FilePicker.saveFile(
           fileName: 'PoliPlay-diagnostics.txt',
-          bytes: mobile ? utf8.encode(report) : null,
+          bytes: utf8.encode(report),
         );
         if (path == null) return;
-        if (!mobile) await File(path).writeAsString(report);
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

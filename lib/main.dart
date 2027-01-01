@@ -2286,8 +2286,8 @@ class _HomePageState extends State<HomePage> {
       );
       String message;
       if (importing) {
-        final picked = await FilePicker.platform.pickFiles();
-        final path = picked?.files.single.path;
+        final picked = await FilePicker.pickFile();
+        final path = picked?.path;
         if (path == null || !mounted) return;
         await catalog.prepareSerials();
         if (!mounted) return;
@@ -2323,13 +2323,11 @@ class _HomePageState extends State<HomePage> {
         final file = File('${temp.path}/catalog.sqlite');
         await catalog.prepareSerials();
         catalog.exportTo(file.path);
-        final mobile = Platform.isAndroid || Platform.isIOS;
-        final path = await FilePicker.platform.saveFile(
+        final path = await FilePicker.saveFile(
           fileName: 'PoliPlay.sqlite',
-          bytes: mobile ? await file.readAsBytes() : null,
+          bytes: await file.readAsBytes(),
         );
         if (path == null) return;
-        if (!mobile) await file.copy(path);
         message = 'Exported ${catalog.items.length} library items.';
       }
       if (mounted) {
@@ -2606,10 +2604,10 @@ class _HomePageState extends State<HomePage> {
                   reconnect: reconnect != null,
                 )
           : rescan ??
-                await FilePicker.platform.getDirectoryPath(
+                (await FilePicker.pickDirectory(
                   dialogTitle: 'Choose a folder to scan for books, audiobooks, photos, videos, and music',
                   initialDirectory: reconnect ?? _scannedFolderPath,
-                );
+                ))?.toFilePath();
     } catch (error) {
       diagnosticLog.record(DiagnosticEvent.folderPickerFailed);
       if (!mounted) return;

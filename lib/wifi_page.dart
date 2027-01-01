@@ -82,11 +82,11 @@ class _WifiPageState extends State<WifiPage> {
         MaterialPageRoute(builder: (_) => const _Scanner()),
       );
     } else {
-      final file = await FilePicker.platform.pickFiles(
+      final file = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['jpg', 'jpeg', 'png'],
       );
-      final path = file?.files.single.path;
+      final path = file?.path;
       if (path != null) raw = await Isolate.run(() => readPairImage(path));
     }
     if (!mounted || raw == null) return;
