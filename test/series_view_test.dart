@@ -53,6 +53,32 @@ void main() {
   });
 
   test(
+    'pinned covers survive reload and can return to reading progress',
+    () async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      Organization create() => Organization(
+        () async => File('${dir.path}/organization.json'),
+        () {},
+        (error) => fail(error.toString()),
+      );
+      final org = create();
+      final members = books.take(2).toList();
+      const progress = {'two': 0.3};
+      org.setSeriesCover('Stories', 'one');
+      await org.saved;
+      final restored = create();
+      await restored.load();
+      expect(restored.frontBook(members, progress).path, 'one');
+      expect(restored.frontBook([books[1]], progress).path, 'two');
+      expect(nextSeriesBook(books.first, books, restored), books[1]);
+      restored.setSeriesCover('Stories', null);
+      await restored.saved;
+      expect(restored.frontBook(members, progress).path, 'two');
+    },
+  );
+
+  test(
     'started progress survives a reader-state reload and book move',
     () async {
       final dir = await Directory.systemTemp.createTemp();
@@ -109,10 +135,10 @@ void main() {
     expect(updated.last.fields['series'], isNull);
   });
 
-  testWidgets('series context menu offers metadata, jump, and select', (
+  testWidgets('series context menu offers metadata, view series, and select', (
     tester,
   ) async {
-    var jumped = false;
+    var viewed = false;
     var selected = false;
     var edited = false;
     await tester.pumpWidget(
@@ -121,7 +147,7 @@ void main() {
           body: MediaMenu(
             actions: [
               ('Edit Series Metadata', () => edited = true),
-              ('Jump to...', () => jumped = true),
+              ('View Series', () => viewed = true),
               ('Select', () => selected = true),
             ],
             edit: () {},
@@ -133,11 +159,11 @@ void main() {
     await tester.longPress(find.text('Stories'));
     await tester.pumpAndSettle();
     expect(find.text('Edit Series Metadata'), findsOneWidget);
-    expect(find.text('Jump to...'), findsOneWidget);
+    expect(find.text('View Series'), findsOneWidget);
     expect(find.text('Select'), findsOneWidget);
-    await tester.tap(find.text('Jump to...'));
+    await tester.tap(find.text('View Series'));
     await tester.pumpAndSettle();
-    expect(jumped, isTrue);
+    expect(viewed, isTrue);
 
     await tester.tap(
       find.text('Stories'),
@@ -188,14 +214,21 @@ void main() {
     await tester.longPress(find.text('Stories'));
     await tester.pumpAndSettle();
     expect(find.text('Edit Series Metadata'), findsOneWidget);
-    expect(find.text('Jump to...'), findsOneWidget);
+    expect(find.text('View Series'), findsOneWidget);
     expect(find.text('Select'), findsOneWidget);
-    await tester.tap(find.text('Jump to...'));
+    await tester.tap(find.text('View Series'));
     await tester.pumpAndSettle();
     expect(find.text('Book One'), findsOneWidget);
     expect(find.text('Book Two'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
+    expect(find.text('Standalone'), findsNothing);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Read'), findsOneWidget);
+    await tester.tap(find.byTooltip('Set as top cover').first);
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Use automatic cover'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Book One · #1 of 2'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Show artwork only'));
     await tester.pumpAndSettle();
@@ -203,7 +236,7 @@ void main() {
     await tester.longPress(find.byType(StackedArtworkTile));
     await tester.pumpAndSettle();
     expect(find.text('Edit Series Metadata'), findsOneWidget);
-    expect(find.text('Jump to...'), findsOneWidget);
+    expect(find.text('View Series'), findsOneWidget);
     expect(find.text('Select'), findsOneWidget);
   });
 

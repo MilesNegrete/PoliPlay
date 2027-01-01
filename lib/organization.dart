@@ -1,3 +1,4 @@
+import 'library_actions.dart';
 import 'media_serial.dart';
 import 'isbn_lookup.dart';
 import 'reader_metadata.dart';
@@ -14,7 +15,27 @@ class Organization {
   final data = <String, Map<String, String>>{};
   final quotePaths = <String, String>{};
 
+  final seriesCovers = <String, String>{};
+
+  EpubBook frontBook(List<EpubBook> members, Map<String, double> progress) {
+    final pinned = seriesCovers[members.first.fields['series']];
+    return members.firstWhere(
+      (b) => b.path == pinned,
+      orElse: () => seriesCover(members, progress),
+    );
+  }
+
+  void setSeriesCover(String series, String? path) {
+    if (path == null) {
+      seriesCovers.remove(series);
+    } else {
+      seriesCovers[series] = path;
+    }
+    save();
+  }
+
   void moveBooks(Map<String, String> paths) {
+    seriesCovers.updateAll((_, path) => paths[path] ?? path);
     quotePaths.updateAll((key, path) => paths[path] ?? path);
     for (final entry in paths.entries) {
       quotePaths[entry.key] = entry.value;
@@ -136,6 +157,7 @@ class Organization {
     final file = await storage();
     if (!await file.exists()) return;
     final json = jsonDecode(await file.readAsString()) as Map;
+    seriesCovers.addAll(Map<String, String>.from(json['seriesCovers'] ?? {}));
     quotePaths.addAll(Map<String, String>.from(json['quotePaths'] ?? {}));
     setupDismissed = json['setupDismissed'] == true;
     hiddenSections.addAll(
@@ -160,6 +182,7 @@ class Organization {
     final contents = jsonEncode({
       'items': data,
       'quotePaths': quotePaths,
+      'seriesCovers': seriesCovers,
       'sort': sort,
       'videoSort': videoSort,
       'setupDismissed': setupDismissed,
@@ -188,6 +211,7 @@ class Organization {
       jsonEncode({
         'items': next,
         'quotePaths': quotePaths,
+        'seriesCovers': seriesCovers,
         'sort': sort,
         'videoSort': videoSort,
         'setupDismissed': setupDismissed,
@@ -325,6 +349,8 @@ class Organization {
     if (result == null) return;
     final next = result['Series']!;
     if (next != series) {
+      final cover = seriesCovers.remove(series);
+      if (cover != null && next.isNotEmpty) seriesCovers[next] ??= cover;
       if (next.isEmpty) {
         for (final book in members) {
           final fields = data['books:${book.path}'] ??= {};
@@ -602,21 +628,27 @@ class MediaMenu extends StatelessWidget {
     super.key,
     this.select,
     required this.child,
-    required this.edit,
+    this.edit,
     this.actions,
     this.menu,
+    this.paths,
   });
   final Widget child;
   final VoidCallback? select;
-  final VoidCallback edit;
+  final VoidCallback? edit;
   final List<(String, VoidCallback)>? actions;
+  final Set<String>? paths;
   final List<(String, VoidCallback)>? menu;
   @override
   Widget build(BuildContext context) {
     Future<void> open(Offset point) async {
       final overlay =
           Overlay.of(context).context.findRenderObject()! as RenderBox;
-      final items = menu ?? actions ?? [('Edit Metadata', edit)];
+      final items = [
+        ...(menu ?? actions ?? [if (edit != null) ('Edit Metadata', edit!)]),
+        if (paths != null) ...LibraryActions.items(context, paths!),
+      ];
+      if (items.isEmpty) return;
       final action = await showMenu<int>(
         context: context,
         position: RelativeRect.fromRect(

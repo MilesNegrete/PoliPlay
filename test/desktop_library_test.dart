@@ -27,6 +27,43 @@ void main() {
     mediaFiles: mediaFiles,
   );
 
+  test('item removal survives reload across overlapping folders and leaves files intact', () async {
+    final file = await File('${root.path}/story.m4b').writeAsString('audio');
+    final audio = LibraryMediaFile(
+      path: file.path,
+      name: 'story.m4b',
+      kind: MediaKind.audiobook,
+    );
+    final index = AndroidLibraryIndex([
+      folder(
+        root.path,
+        books: const [
+          EpubBook(path: 'keep', title: 'Keep'),
+          EpubBook(path: 'book', title: 'Book'),
+        ],
+        photos: const [LibraryPhoto(path: 'photo', name: 'p.jpg')],
+        mediaFiles: [audio],
+      ),
+      folder(root.parent.path, mediaFiles: [audio]),
+    ]);
+    final next = index.withoutItems({'book', 'photo', file.path});
+    final restored = AndroidLibraryIndex.fromJson(next.toJson());
+    expect(restored.folders, hasLength(2));
+    expect(restored.library.books.single.path, 'keep');
+    expect(restored.library.photos, isEmpty);
+    expect(restored.library.mediaFiles, isEmpty);
+    expect(await file.readAsString(), 'audio');
+    expect(
+      restored
+          .replacingFolder(index.folders.first)
+          .library
+          .mediaFiles
+          .single
+          .path,
+      file.path,
+    );
+  });
+
   test('migrates a single saved folder and keeps later folders', () async {
     final store = LibraryStore(directory: root);
     final indexFile = File('${root.path}/poliplay/library.json');

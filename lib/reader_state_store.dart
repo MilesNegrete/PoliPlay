@@ -156,6 +156,13 @@ class ReaderStateStore {
     });
   }
 
+  Future<void> clearItemSelection(Set<String> paths) => _update((data) {
+    final item = data['lastSelected'];
+    if (item is Map && paths.contains(item['path'])) {
+      data.remove('lastSelected');
+    }
+  });
+
   Future<void> clearFolderSelection(String tree) => _update((data) {
     final item = data['lastSelected'];
     if (item is Map &&

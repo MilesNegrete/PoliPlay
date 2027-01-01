@@ -1,3 +1,4 @@
+import 'organization.dart';
 import 'media_serial.dart';
 import 'eink.dart';
 
@@ -194,79 +195,82 @@ class _AudiobookViewState extends State<AudiobookView> {
             ),
           ),
         for (final book in books)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Material(
-              color: display.palette.card,
-              borderRadius: BorderRadius.circular(16),
-              child: InkWell(
+          MediaMenu(
+            paths: {for (final file in book.files) file.path},
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Material(
+                color: display.palette.card,
                 borderRadius: BorderRadius.circular(16),
-                onTap: () => widget.onStart(book),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: display.palette.line),
-                  ),
-                  child: Row(
-                    children: [
-                      Artwork(
-                        book.files.first.path,
-                        'music',
-                        size: 52,
-                        placeholder: book.title,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              book.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${book.files.length} ${book.files.length == 1 ? 'file' : 'files'}',
-                              style: TextStyle(
-                                color: display.palette.muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => widget.onStart(book),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: display.palette.line),
+                    ),
+                    child: Row(
+                      children: [
+                        Artwork(
+                          book.files.first.path,
+                          'music',
+                          size: 52,
+                          placeholder: book.title,
                         ),
-                      ),
-                      IconButton(
-                        tooltip: 'Match ebook',
-                        icon: Icon(
-                          shelf.links.linked.containsKey(book.id)
-                              ? Icons.link
-                              : Icons.add_link,
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                book.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${book.files.length} ${book.files.length == 1 ? 'file' : 'files'}',
+                                style: TextStyle(
+                                  color: display.palette.muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        onPressed: () async {
-                          await showDialog<void>(
-                            context: context,
-                            builder: (_) => MatchDialog(
-                              shelf,
-                              book,
-                              widget.editions,
-                              onRead: widget.onRead,
-                            ),
-                          );
-                          if (mounted) setState(() {});
-                        },
-                      ),
-                      IconButton(
-                        tooltip: 'File order',
-                        icon: const Icon(Icons.reorder),
-                        onPressed: () => _order(book),
-                      ),
-                    ],
+                        IconButton(
+                          tooltip: 'Match ebook',
+                          icon: Icon(
+                            shelf.links.linked.containsKey(book.id)
+                                ? Icons.link
+                                : Icons.add_link,
+                          ),
+                          onPressed: () async {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (_) => MatchDialog(
+                                shelf,
+                                book,
+                                widget.editions,
+                                onRead: widget.onRead,
+                              ),
+                            );
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'File order',
+                          icon: const Icon(Icons.reorder),
+                          onPressed: () => _order(book),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

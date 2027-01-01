@@ -1,3 +1,4 @@
+import 'library_actions.dart';
 import 'auto_sync.dart';
 import 'pair_store.dart';
 import 'progress_sync.dart';
@@ -406,8 +407,13 @@ class _HomePageState extends State<HomePage> {
                     child: Text('Play selected'),
                   ),
               ],
+              ..._fileOptions(selected),
             ],
             onSelected: (action) async {
+              if (action == 'removeItems') return _removeItems(selected);
+              if (action == 'reveal') {
+                return LibraryActions.reveal(context, selected.single);
+              }
               if (action == 'shelf' || action == 'series') {
                 if (!await org.batch(
                   context,
@@ -493,8 +499,13 @@ class _HomePageState extends State<HomePage> {
                 ),
               for (final field in ['Series', 'Shelf'])
                 PopupMenuItem(value: field, child: Text('Add to $field')),
+              ..._fileOptions(selected),
             ],
             onSelected: (field) async {
+              if (field == 'removeItems') return _removeItems(selected);
+              if (field == 'reveal') {
+                return LibraryActions.reveal(context, selected.single);
+              }
               if (field == 'audio') {
                 final book = editions.firstWhere(
                   (b) => b.path == selected.single,
@@ -990,7 +1001,10 @@ class _HomePageState extends State<HomePage> {
     _ => false,
   };
 
-  Widget _sectionBody() {
+  Widget _sectionBody() =>
+      LibraryActions(remove: _removeItems, child: _sectionContent());
+
+  Widget _sectionContent() {
     final query = selection == null ? _search.text.trim().toLowerCase() : '';
     const noMatches = Center(child: Text('No matches.'));
     if (selection != null && _section != _Section.books) {
@@ -1128,6 +1142,7 @@ class _HomePageState extends State<HomePage> {
                   books: books,
                   progress: _bookProgress,
                   onOpen: _openBook,
+                  viewSeries: _viewSeries,
                   preview: canPreview
                       ? (book) => setState(() => _detailPath = book.path)
                       : null,
@@ -1593,6 +1608,162 @@ class _HomePageState extends State<HomePage> {
         unawaited(_libraryStore.saveIndex(_libraryIndex).catchError((_) {}));
       }
     } catch (_) {}
+  }
+
+  void _viewSeries(String series) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => StatefulBuilder(
+          builder: (page, refresh) {
+            final members =
+                editions.where((b) => b.fields['series'] == series).toList()
+                  ..sort(org.compare);
+            final progress = _bookProgress;
+            final front = members.isEmpty
+                ? null
+                : org.frontBook(members, progress);
+            final pinned = org.seriesCovers[series];
+            void choose(String? path) {
+              org.setSeriesCover(series, path);
+              refresh(() {});
+            }
+
+            return Scaffold(
+              backgroundColor: _paper,
+              appBar: AppBar(title: Text(series)),
+              body: SafeArea(
+                child: GridView.builder(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 420,
+                    mainAxisExtent: 316,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                  ),
+                  itemCount: members.length,
+                  itemBuilder: (_, i) {
+                    final book = members[i];
+                    final top = book.path == front?.path;
+                    final fixed = pinned == book.path;
+                    final started = (progress[book.path] ?? 0) > 0;
+                    Future<void> read() async {
+                      await _openBook(book);
+                      if (page.mounted) refresh(() {});
+                    }
+
+                    return Material(
+                      key: ValueKey(book.path),
+                      color: _card,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: top ? _ink : _line,
+                          width: top ? 2 : 1,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                PopupMenuButton<int>(
+                                  tooltip: 'Change series position',
+                                  initialValue: i,
+                                  onSelected: (to) {
+                                    org.move(members, i, to);
+                                    refresh(() {});
+                                  },
+                                  itemBuilder: (_) => [
+                                    for (var n = 0; n < members.length; n++)
+                                      PopupMenuItem(
+                                        value: n,
+                                        child: Text('#${n + 1}'),
+                                      ),
+                                  ],
+                                  child: Row(
+                                    children: [
+                                      Text('#${i + 1}'),
+                                      const Icon(Icons.arrow_drop_down),
+                                    ],
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (top)
+                                  const Flexible(
+                                    child: Text(
+                                      'On top',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                IconButton(
+                                  tooltip: fixed
+                                      ? 'Use automatic cover'
+                                      : 'Set as top cover',
+                                  icon: Icon(
+                                    fixed
+                                        ? Icons.push_pin
+                                        : Icons.push_pin_outlined,
+                                  ),
+                                  onPressed: () =>
+                                      choose(fixed ? null : book.path),
+                                ),
+                              ],
+                            ),
+                            Expanded(
+                              child: InkWell(
+                                onTap: read,
+                                child: Column(
+                                  children: [
+                                    Expanded(
+                                      child: Center(
+                                        child: Artwork(
+                                          book.path,
+                                          book.format,
+                                          size: 140,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      book.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: _ink,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    if (book.author != null)
+                                      Text(
+                                        book.author!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: _muted),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            FilledButton.tonal(
+                              onPressed: read,
+                              child: Text(started ? 'Continue' : 'Read'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _openBook(EpubBook book, {LinkedQuote? quote}) async {
@@ -2256,6 +2427,96 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  void _applyRemoval(AndroidLibraryIndex next, bool Function(String?) removed) {
+    final queue = widget.queue;
+    if (_player.book?.files.any((f) => removed(f.path)) == true) {
+      _player.close();
+      queue?.resumeMusic();
+    }
+    if (removed(queue?.current?.path)) {
+      if (!Platform.isLinux && queue?.suspended == false) {
+        unawaited(
+          playbackChannel.invokeMethod<void>('stop').catchError((_) {}),
+        );
+      }
+      queue?.stop();
+    }
+    Artwork.clearCache();
+    setState(() {
+      selection = null;
+      if (removed(_detailPath)) _detailPath = null;
+      _libraryIndex = next;
+      _showLibrary(next.library);
+      if (removed(_lastSelected?.path)) _lastSelected = null;
+    });
+  }
+
+  Future<void> _removeItems(Set<String> paths) async {
+    final targets = paths.toSet();
+    final count = targets.length;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          count == 1
+              ? 'Remove from library?'
+              : 'Remove $count files from library?',
+        ),
+        content: Text(
+          [
+            if (count == 1) targets.single,
+            'Your files and notes will stay in place. Rescanning the folder will add the files back.',
+          ].join('\n\n'),
+        ),
+        scrollable: true,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirm != true) return;
+    if (_isScanning || transferring || _isLoadingLibrary || _isPickingFolder) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Wait for the library update to finish, then try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    final next = _libraryIndex.withoutItems(targets);
+    setState(() => _isScanning = true);
+    try {
+      await _libraryStore.saveIndex(next);
+      if (!mounted) return;
+      _applyRemoval(next, targets.contains);
+      await _readerStateStore.clearItemSelection(targets);
+    } catch (_) {
+      if (mounted) {
+        _folderError('Could not finish removing the selected items.');
+      }
+    } finally {
+      if (mounted) setState(() => _isScanning = false);
+    }
+  }
+
+  List<PopupMenuEntry<String>> _fileOptions(Set<String> selected) => [
+    if (selected.length == 1 && LibraryActions.revealLabel != null)
+      PopupMenuItem(value: 'reveal', child: Text(LibraryActions.revealLabel!)),
+    const PopupMenuItem(
+      value: 'removeItems',
+      child: Text('Remove from Library'),
+    ),
+  ];
+
   Future<void> _removeFolder(String path) async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -2304,25 +2565,7 @@ class _HomePageState extends State<HomePage> {
         return uri == path || uri.startsWith(prefix);
       }
 
-      final queue = widget.queue;
-      if (_player.book?.files.any((f) => removed(f.path)) == true) {
-        _player.close();
-        queue?.resumeMusic();
-      }
-      if (removed(queue?.current?.path)) {
-        if (!Platform.isLinux && queue?.suspended == false) {
-          unawaited(
-            playbackChannel.invokeMethod<void>('stop').catchError((_) {}),
-          );
-        }
-        queue?.stop();
-      }
-      Artwork.clearCache();
-      setState(() {
-        _libraryIndex = next;
-        _showLibrary(next.library);
-        if (removed(_lastSelected?.path)) _lastSelected = null;
-      });
+      _applyRemoval(next, removed);
       _dismissSetup();
       await _readerStateStore.clearFolderSelection(path);
     } catch (_) {
@@ -3409,7 +3652,9 @@ class _BookList extends StatelessWidget {
   final ValueChanged<Iterable<String>> toggleGroup;
   final ValueChanged<EpubBook>? preview;
   final Map<String, double> progress;
+  final ValueChanged<String> viewSeries;
   const _BookList({
+    required this.viewSeries,
     required this.preview,
     required this.selection,
     required this.toggle,
@@ -3434,55 +3679,6 @@ class _BookList extends StatelessWidget {
     (current.path, current.format, current.title),
   ];
 
-  Future<void> _jumpTo(BuildContext context, List<EpubBook> members) async {
-    final ordered = [...members];
-    final book = await showDialog<EpubBook>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('Jump to...'),
-          content: SizedBox(
-            width: 420,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final (i, item) in ordered.indexed)
-                  ListTile(
-                    title: Text(item.title),
-                    subtitle: Text('#${i + 1}'),
-                    onTap: () => Navigator.pop(context, item),
-                    trailing: DropdownMenu<int>(
-                      key: ValueKey('${item.path}-$i'),
-                      width: 88,
-                      initialSelection: i,
-                      dropdownMenuEntries: [
-                        for (var n = 0; n < ordered.length; n++)
-                          DropdownMenuEntry(value: n, label: '#${n + 1}'),
-                      ],
-                      onSelected: (to) {
-                        if (to == null || to == i) return;
-                        org.move(ordered, i, to);
-                        setLocal(() {
-                          ordered.insert(to, ordered.removeAt(i));
-                        });
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (book != null && context.mounted) onOpen(book);
-  }
-
   @override
   Widget build(BuildContext context) {
     final sorted = [...books]..sort(org.compare);
@@ -3502,10 +3698,10 @@ class _BookList extends StatelessWidget {
     void editSeries(List<EpubBook> members) =>
         org.editSeries(context, books, members.first.fields['series']!);
     List<(String, VoidCallback)> seriesActions(List<EpubBook> members) {
-      final book = seriesCover(members, progress);
+      final book = org.frontBook(members, progress);
       return [
         ('Edit Series Metadata', () => editSeries(members)),
-        ('Jump to...', () => _jumpTo(context, members)),
+        ('View Series', () => viewSeries(book.fields['series']!)),
         ('Change Cover', () => chooseBookCover(context, book)),
         ('Select', () => toggleGroup(members.map((item) => item.path))),
       ];
@@ -3514,10 +3710,21 @@ class _BookList extends StatelessWidget {
     List<(String, VoidCallback)>? bookMenu(EpubBook book) {
       if (selection != null) return null;
       return [
+        if ((book.fields['series'] ?? '').isNotEmpty)
+          ('View Series', () => viewSeries(book.fields['series']!)),
         ('Edit Metadata', () => edit(book)),
         ('Change Cover', () => chooseBookCover(context, book)),
       ];
     }
+
+    List<(String, VoidCallback)>? longPressActions(List<EpubBook> members) {
+      if (selection != null) return null;
+      if (_seriesTile(members)) return seriesActions(members);
+      final book = members.single;
+      if ((book.fields['series'] ?? '').isEmpty) return null;
+      return [...bookMenu(book)!, ('Select', () => toggle(book.path))];
+    }
+
     bool groupSelected(List<EpubBook> members) =>
         members.every((book) => selection?.contains(book.path) ?? false);
     if (org.artworkViews.contains('books') && visible.isNotEmpty) {
@@ -3529,14 +3736,15 @@ class _BookList extends StatelessWidget {
         itemBuilder: (_, i) {
           final members = tiles[i];
           final series = _seriesTile(members);
-          final book = series ? seriesCover(members, progress) : members.single;
+          final book = series
+              ? org.frontBook(members, progress)
+              : members.single;
           final paths = members.map((item) => item.path);
           return MediaMenu(
+            paths: paths.toSet(),
             select: () => series ? toggleGroup(paths) : toggle(book.path),
             edit: () => series ? editSeries(members) : edit(book),
-            actions: series && selection == null
-                ? seriesActions(members)
-                : null,
+            actions: longPressActions(members),
             menu: series
                 ? (selection == null ? seriesActions(members) : null)
                 : bookMenu(book),
@@ -3577,14 +3785,15 @@ class _BookList extends StatelessWidget {
         }
         final members = tiles[index - 1];
         final series = _seriesTile(members);
-        final book = series ? seriesCover(members, progress) : members.single;
+        final book = series ? org.frontBook(members, progress) : members.single;
         final paths = members.map((item) => item.path);
         return MediaMenu(
+          paths: paths.toSet(),
           select: () => series ? toggleGroup(paths) : toggle(book.path),
           edit: () => selection == null
               ? (series ? editSeries(members) : edit(book))
               : (series ? toggleGroup(paths) : toggle(book.path)),
-          actions: series && selection == null ? seriesActions(members) : null,
+          actions: longPressActions(members),
           menu: series
               ? (selection == null ? seriesActions(members) : null)
               : bookMenu(book),
@@ -3774,6 +3983,7 @@ class _PhotoGrid extends StatelessWidget {
               delegate: SliverChildBuilderDelegate((context, index) {
                 final photo = photos[index];
                 return MediaMenu(
+                  paths: {photo.path},
                   edit: () => org.edit(context, 'pictures', photo.path, {
                     'Title': photo.name,
                   }),
@@ -4049,6 +4259,7 @@ class _MediaFileList extends StatelessWidget {
       Widget tile(BuildContext context, int index) {
         final file = files[index];
         return MediaMenu(
+          paths: {file.path},
           edit: () =>
               org.edit(context, kind.name, file.path, mediaFields(file)),
           child: MediaDetails.file(
@@ -4100,6 +4311,7 @@ class _MediaFileList extends StatelessWidget {
       const SizedBox(height: 12),
       for (final file in files)
         MediaMenu(
+          paths: {file.path},
           edit: () =>
               org.edit(context, kind.name, file.path, mediaFields(file)),
           child: Padding(

@@ -183,6 +183,20 @@ class AndroidLibraryIndex {
     'folders': [for (final folder in folders) folder.toJson()],
   };
 
+  AndroidLibraryIndex withoutItems(Set<String> paths) {
+    final keys = paths.map(AndroidLibrary.documentKey).toSet();
+    bool keep(String path) => !keys.contains(AndroidLibrary.documentKey(path));
+    return AndroidLibraryIndex([
+      for (final folder in folders)
+        LibrarySnapshot(
+          folderPath: folder.folderPath,
+          books: folder.books.where((b) => keep(b.path)).toList(),
+          photos: folder.photos.where((p) => keep(p.path)).toList(),
+          mediaFiles: folder.mediaFiles.where((m) => keep(m.path)).toList(),
+        ),
+    ]);
+  }
+
   AndroidLibraryIndex withoutFolder(String path) => AndroidLibraryIndex(
     folders.where((folder) => folder.folderPath != path).toList(),
   );

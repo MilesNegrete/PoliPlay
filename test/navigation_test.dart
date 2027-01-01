@@ -23,6 +23,13 @@ class _MissingFile extends Fake implements File {
 }
 
 class _Library extends LibraryStore {
+  AndroidLibraryIndex? saved;
+
+  @override
+  Future<void> saveIndex(AndroidLibraryIndex index) async {
+    saved = index;
+  }
+
   @override
   Future<File> organizationFile() async => _MissingFile();
 
@@ -55,6 +62,9 @@ class _Notes extends NotesStore {
 }
 
 class _Reader extends ReaderStateStore {
+  @override
+  Future<void> clearItemSelection(Set<String> paths) async {}
+
   @override
   Future<SavedReaderState> load() async => const SavedReaderState(
     settings: {},
@@ -301,31 +311,49 @@ void main() {
     });
   }
 
-  testWidgets('right click a book offers Change Cover', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(900, 800);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: HomePage(
-          notesStore: _Notes(),
-          libraryStore: _Library(),
-          readerStateStore: _Reader(),
+  testWidgets(
+    'right click offers cover and file actions and confirms removal',
+    (tester) async {
+      final library = _Library();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomePage(
+            notesStore: _Notes(),
+            libraryStore: library,
+            readerStateStore: _Reader(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: find.byType(ListView), matching: find.text('Books')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.text('A novel'),
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Edit Metadata'), findsOneWidget);
-    expect(find.text('Change Cover'), findsOneWidget);
-  });
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Books'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('A novel'),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Metadata'), findsOneWidget);
+      expect(find.text('Change Cover'), findsOneWidget);
+      if (Platform.isLinux) {
+        expect(find.text('Show in File Manager'), findsOneWidget);
+      }
+      await tester.tap(find.text('Remove from Library'));
+      await tester.pumpAndSettle();
+      expect(library.saved, isNull);
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(library.saved!.library.books, isEmpty);
+      expect(library.saved!.library.mediaFiles, hasLength(3));
+      expect(find.text('A novel'), findsNothing);
+    },
+  );
 }

@@ -26,7 +26,7 @@ In Books, Music, and Video, tap the grid icon next to the shelf filter to browse
 
 In Books, use the pencil for a single book. Long-press a book or choose **More options → Select** for a batch. Tap more books or use **Select all** for the current shelf. Tap the list with a plus sign, choose **Add to Series** or **Add to Shelf**, and enter or pick a name. Each item has one shelf. New series members follow existing books in selection order. Sort by title, author, series, file location, format, or word count (longest first).
 
-Sort by **Series** to browse each series as one stacked tile. The front cover is the furthest book you have started, or the first book if the series is unread. Tap the tile to open that book. Long-press or right-click a series for **Edit Series Metadata**, **Jump to...**, and **Select**. Series metadata changes apply to every book in the series. **Jump to...** lists the books in order so you can open one or choose its position in the series.
+Sort by **Series** to browse each series as one stacked tile. The front cover defaults to the furthest book you have started, or the first book in an unread series. Tap the tile to open that book. Right-click or long-press a series or one of its books and choose **View Series**. Tap a cover to read, use the number menu to reorder a volume, or pin a cover to keep it on top. Unpin it to follow reading progress again. **Edit Series Metadata** on the stack applies changes to every book in the series.
 
 In Notes, Video, Music, and Pictures, long-press or right-click an item and choose **Edit Metadata**. Clear the shelf field to remove an item. Changes survive rescans at the same path. Book covers, embedded song artwork, and video previews are loaded locally when available.
 

@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'android_library.dart';
+import 'linux_music_player.dart';
 import 'm4b.dart';
 import 'book_match.dart';
 import 'media_scanner.dart';
@@ -161,10 +162,11 @@ class AudioShelf {
 
 class BookPlayer extends ChangeNotifier {
   BookPlayer(this.shelf, this.queue, {MethodChannel? channel})
-    : channel = channel ?? playbackChannel;
+    : channel = channel ?? (Platform.isLinux ? null : playbackChannel);
   final AudioShelf shelf;
   final MusicQueue? queue;
-  final MethodChannel channel;
+  final MethodChannel? channel;
+  LinuxMusicPlayer? _linux;
   AudioBook? book;
   int index = 0, position = 0;
   List<int> durations = [];
@@ -194,7 +196,8 @@ class BookPlayer extends ChangeNotifier {
     book = value;
     _pauseRequested = false;
     queue?.suspendForBook(this);
-    channel.setMethodCallHandler(_event);
+    if (channel == null) _linux = LinuxMusicPlayer();
+    channel?.setMethodCallHandler(_event);
     final mark = shelf.resume(value);
     index = mark.index;
     position = mark.offset;
@@ -205,24 +208,27 @@ class BookPlayer extends ChangeNotifier {
     busy = true;
     error = null;
     notifyListeners();
-    if (queue?.current != null) {
+    if (channel != null && queue?.current != null) {
       await _send('pause').catchError((Object _) => null);
       if (token != _generation) return;
     }
     for (int i = 0; i < value.files.length; i++) {
       final f = value.files[i];
-      try {
-        final duration = Platform.isAndroid
-            ? await const MethodChannel('poliplay/android_library')
-                  .invokeMethod<int>('duration', {'uri': f.path})
-            : (await channel.invokeMapMethod<String, dynamic>('tags', {
-                    'path': f.path,
-                  }))?['duration']
-                  as int?;
-        if (token != _generation) return;
-        if (duration != null && duration > 0) durations[i] = duration;
-      } catch (e) {
-        debugPrint('Duration unavailable: $e');
+      // Linux reports duration through player state once each part opens.
+      if (channel != null) {
+        try {
+          final duration = Platform.isAndroid
+              ? await const MethodChannel('poliplay/android_library')
+                    .invokeMethod<int>('duration', {'uri': f.path})
+              : (await channel!.invokeMapMethod<String, dynamic>('tags', {
+                      'path': f.path,
+                    }))?['duration']
+                    as int?;
+          if (token != _generation) return;
+          if (duration != null && duration > 0) durations[i] = duration;
+        } catch (e) {
+          debugPrint('Duration unavailable: $e');
+        }
       }
       if (token != _generation) return;
       try {
@@ -273,7 +279,8 @@ class BookPlayer extends ChangeNotifier {
   }
 
   Future<Map?> _send(String method, [Map<String, Object>? args]) =>
-      channel.invokeMapMethod<Object?, Object?>(method, args);
+      _linux?.command(method, args) ??
+      channel!.invokeMapMethod<Object?, Object?>(method, args);
   Future<void> _open(int part, int offset, bool play) async {
     final token = ++_generation;
     index = part;
@@ -288,6 +295,7 @@ class BookPlayer extends ChangeNotifier {
         'path': f.path,
         'title': book!.title,
         'restore': true,
+        if (_linux != null) 'offset': offset,
         'volume': queue?.volume ?? 1.0,
         'loop': false,
         'muted': queue?.muted ?? false,
@@ -484,8 +492,13 @@ class BookPlayer extends ChangeNotifier {
     _poll?.cancel();
     _sleep?.cancel();
     deadline = null;
-    channel.setMethodCallHandler(null);
-    unawaited(_send('stop').catchError((Object _) => null));
+    if (_linux != null) {
+      unawaited(_linux!.dispose());
+      _linux = null;
+    } else {
+      channel!.setMethodCallHandler(null);
+      unawaited(_send('stop').catchError((Object _) => null));
+    }
     book = null;
     playing = busy = false;
     notifyListeners();

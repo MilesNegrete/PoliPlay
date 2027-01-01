@@ -1,3 +1,4 @@
+import 'library_actions.dart';
 import 'media_serial.dart';
 import 'media_details.dart';
 import 'eink.dart';
@@ -247,7 +248,11 @@ class _MusicLibraryState extends State<MusicLibrary> {
 
         void edit() =>
             widget.org?.edit(context, 'music', song.path, mediaFields(song));
+        final fileActions = LibraryActions.items(context, {song.path});
         void handle(String action) {
+          for (final (label, callback) in fileActions) {
+            if (label == action) return callback();
+          }
           switch (action) {
             case 'edit':
               edit();
@@ -276,6 +281,8 @@ class _MusicLibraryState extends State<MusicLibrary> {
               value: 'dequeue',
               child: Text('Remove from queue'),
             ),
+          for (final (label, _) in fileActions)
+            PopupMenuItem(value: label, child: Text(label)),
         ];
         if (grid) {
           Future<void> openMenu(Offset point) async {
@@ -314,6 +321,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
           );
         }
         return MediaMenu(
+          paths: {song.path},
           edit: edit,
           child: Padding(
             padding: const EdgeInsets.only(bottom: 8),
