@@ -24,12 +24,17 @@ class SavedReaderState {
 class ReaderStateStore {
   ReaderStateStore({this.directory});
   final Directory? directory;
+  static Directory? directoryOverride;
 
   // Home, EPUB and PDF each have a store but update the same JSON document.
   static Future<void> _writeQueue = Future<void>.value();
+  static void resetQueueForTest() => _writeQueue = Future<void>.value();
 
   Future<File> _file() async {
-    final directory = this.directory ?? await getApplicationSupportDirectory();
+    final directory =
+        this.directory ??
+        directoryOverride ??
+        await getApplicationSupportDirectory();
     await directory.create(recursive: true);
     return File('${directory.path}${Platform.pathSeparator}reader_state.json');
   }

@@ -22,9 +22,11 @@ class ReaderControls extends StatefulWidget {
     required this.enabled,
     required this.turn,
     required this.child,
+    this.onFind,
   });
   final bool enabled;
   final ValueChanged<int> turn;
+  final VoidCallback? onFind;
   final Widget child;
   @override
   State<ReaderControls> createState() => _ReaderControlsState();
@@ -48,19 +50,29 @@ class _ReaderControlsState extends State<ReaderControls>
 
   KeyEventResult handleKey(KeyEvent event) {
     if (!active || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    if (widget.onFind != null &&
+        key == LogicalKeyboardKey.keyF &&
+        !keys.isAltPressed &&
+        !keys.isShiftPressed &&
+        (Platform.isMacOS
+            ? keys.isMetaPressed && !keys.isControlPressed
+            : keys.isControlPressed && !keys.isMetaPressed)) {
+      widget.onFind!();
+      return KeyEventResult.handled;
+    }
     final focus = FocusManager.instance.primaryFocus?.context;
     if (focus?.findAncestorWidgetOfExactType<EditableText>() != null ||
         focus?.widget is EditableText) {
       return KeyEventResult.ignored;
     }
-    final keys = HardwareKeyboard.instance;
     if (keys.isAltPressed ||
         keys.isControlPressed ||
         keys.isMetaPressed ||
         keys.isShiftPressed) {
       return KeyEventResult.ignored;
     }
-    final key = event.logicalKey;
     if (key != LogicalKeyboardKey.arrowLeft &&
         key != LogicalKeyboardKey.arrowRight &&
         !((display.enabled ||

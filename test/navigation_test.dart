@@ -14,6 +14,7 @@ import 'package:poliplay/main.dart';
 import 'package:poliplay/artwork.dart';
 import 'package:poliplay/notes_library.dart';
 import 'package:poliplay/media_scanner.dart';
+import 'package:poliplay/music_queue.dart';
 import 'package:poliplay/photo_scanner.dart';
 import 'package:poliplay/reader_state_store.dart';
 
@@ -64,6 +65,9 @@ class _Notes extends NotesStore {
 class _Reader extends ReaderStateStore {
   @override
   Future<void> clearItemSelection(Set<String> paths) async {}
+
+  @override
+  Future<void> saveLastSelected(Map<String, Object?> item) async {}
 
   @override
   Future<SavedReaderState> load() async => const SavedReaderState(
@@ -356,4 +360,286 @@ void main() {
       expect(find.text('A novel'), findsNothing);
     },
   );
+
+  testWidgets(
+    'Select offers bulk metadata edit for music artist/album and video series/season',
+    (tester) async {
+      final queue = MusicQueue();
+      addTearDown(queue.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(960, 840);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomePage(
+            notesStore: _Notes(),
+            libraryStore: _BulkLibrary(),
+            readerStateStore: _Reader(),
+            queue: queue,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder target) async {
+        await tester.tap(target.first);
+        await tester.pumpAndSettle();
+      }
+
+      // Music: Select all -> Edit Metadata -> add Artist and Album.
+      await tap(
+        find.descendant(of: find.byType(ListView), matching: find.text('Music')),
+      );
+      await tap(find.byTooltip('More options'));
+      await tap(find.text('Select'));
+      await tap(find.text('Select all'));
+      expect(find.text('2 selected'), findsOneWidget);
+      await tap(find.byTooltip('Selected media'));
+      expect(find.text('Edit Metadata'), findsOneWidget);
+      await tap(find.text('Edit Metadata'));
+      expect(find.text('Edit Metadata (2 items)'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Artist'),
+        'The Waves',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Album'),
+        'Low Tide',
+      );
+      await tap(find.text('Save'));
+      expect(find.text('2 selected'), findsNothing);
+      expect(find.text('The Waves · Low Tide'), findsNWidgets(2));
+
+      // Video: Select all -> Edit Metadata -> add Series and Season.
+      await tap(
+        find.descendant(of: find.byType(ListView), matching: find.text('Video')),
+      );
+      await tap(find.byTooltip('More options'));
+      await tap(find.text('Select'));
+      await tap(find.text('Select all'));
+      expect(find.text('2 selected'), findsOneWidget);
+      await tap(find.byTooltip('Selected media'));
+      await tap(find.text('Edit Metadata'));
+      expect(find.text('Edit Metadata (2 items)'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Series'),
+        'Starlight',
+      );
+      await tester.enterText(find.widgetWithText(TextField, 'Season'), '2');
+      await tap(find.text('Save'));
+      expect(find.text('2 selected'), findsNothing);
+      expect(find.text('Starlight'), findsOneWidget);
+      expect(find.text('S2 Ep 1'), findsOneWidget);
+      expect(find.text('S2 Ep 2'), findsOneWidget);
+
+      // Books: Select all -> Edit Metadata -> Cancel keeps selection, Save applies.
+      await tap(
+        find.descendant(of: find.byType(ListView), matching: find.text('Books')),
+      );
+      await tap(find.byTooltip('More options'));
+      await tap(find.text('Select'));
+      await tap(find.text('Select all'));
+      expect(find.text('2 selected'), findsOneWidget);
+      await tap(find.byTooltip('Add selected books'));
+      expect(find.text('Edit Metadata'), findsOneWidget);
+      await tap(find.text('Edit Metadata'));
+      await tap(find.text('Cancel'));
+      expect(find.text('2 selected'), findsOneWidget);
+
+      await tap(find.byTooltip('Add selected books'));
+      await tap(find.text('Edit Metadata'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Author'),
+        'M. Writer',
+      );
+      await tap(find.text('Save'));
+      expect(find.text('2 selected'), findsNothing);
+      expect(find.text('M. Writer'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'recency sort options appear in every section and reorder Music and Pictures on open',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.reset);
+
+      final queue = MusicQueue();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomePage(
+            queue: queue,
+            notesStore: _Notes(),
+            libraryStore: _RecencyLibrary(),
+            readerStateStore: _Reader(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> navTo(String label) async {
+        await tester.tap(
+          find.descendant(of: find.byType(ListView), matching: find.text(label)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // Books: Sort by Last read
+      await navTo('Books');
+      await tester.tap(find.byTooltip('Sort books'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort by Last read'), findsOneWidget);
+      await tester.tap(find.text('Sort by Last read'));
+      await tester.pumpAndSettle();
+
+      // Music: Sort by Last listened to + playing Track 2 moves it above Track 1
+      await navTo('Music');
+      await tester.tap(find.byTooltip('Sort music'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort by Last listened to'), findsOneWidget);
+      await tester.tap(find.text('Sort by Last listened to'));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(find.text('Alpha Song')).dy,
+        lessThan(tester.getTopLeft(find.text('Zeta Song')).dy),
+      );
+      await tester.tap(find.text('Zeta Song'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('Zeta Song')).dy,
+        lessThan(tester.getTopLeft(find.text('Alpha Song')).dy),
+      );
+
+      // Audiobooks: Sort by Last listened to
+      await navTo('Audiobooks');
+      await tester.tap(find.byTooltip('Sort audiobooks'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort by Last listened to'), findsOneWidget);
+      await tester.tap(find.text('Sort by Last listened to'));
+      await tester.pumpAndSettle();
+
+      // Pictures: Sort by Last viewed + opening Sunset moves it before Forest
+      await navTo('Pictures');
+      await tester.tap(find.byTooltip('Sort pictures'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort by Last viewed'), findsOneWidget);
+      await tester.tap(find.text('Sort by Last viewed'));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(find.text('Forest')).dx,
+        lessThan(tester.getTopLeft(find.text('Sunset')).dx),
+      );
+      await tester.tap(find.text('Sunset'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byType(PhotoViewer))).pop();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('Sunset')).dx,
+        lessThan(tester.getTopLeft(find.text('Forest')).dx),
+      );
+
+      // Video: Sort by Last watched
+      await navTo('Video');
+      await tester.tap(find.byTooltip('Sort videos'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort by Last watched'), findsOneWidget);
+      await tester.tap(find.text('Sort by Last watched'));
+      await tester.pumpAndSettle();
+    },
+  );
+}
+
+class _RecencyLibrary extends LibraryStore {
+  @override
+  Future<File> organizationFile() async => _MissingFile();
+
+  @override
+  Future<File> musicFile() async => _MissingFile();
+
+  @override
+  Future<File> videoFile() async => _MissingFile();
+
+  @override
+  Future<File> audiobookFile() async => _MissingFile();
+
+  static const snapshot = LibrarySnapshot(
+    folderPath: 'media',
+    books: [
+      EpubBook(path: 'b1.epub', title: 'First Book'),
+      EpubBook(path: 'b2.epub', title: 'Second Book'),
+    ],
+    photos: [
+      LibraryPhoto(path: 'forest.jpg', name: 'Forest'),
+      LibraryPhoto(path: 'sunset.jpg', name: 'Sunset'),
+    ],
+    mediaFiles: [
+      LibraryMediaFile(
+        path: 's1.mp3',
+        name: 'Alpha Song',
+        kind: MediaKind.music,
+      ),
+      LibraryMediaFile(
+        path: 's2.mp3',
+        name: 'Zeta Song',
+        kind: MediaKind.music,
+      ),
+      LibraryMediaFile(
+        path: 'a1.m4b',
+        name: 'Audio One',
+        kind: MediaKind.audiobook,
+      ),
+      LibraryMediaFile(
+        path: 'a2.m4b',
+        name: 'Audio Two',
+        kind: MediaKind.audiobook,
+      ),
+      LibraryMediaFile(path: 'v1.mp4', name: 'Clip 1', kind: MediaKind.video),
+      LibraryMediaFile(path: 'v2.mp4', name: 'Clip 2', kind: MediaKind.video),
+    ],
+  );
+
+  @override
+  Future<LibrarySnapshot> load() async => snapshot;
+
+  @override
+  Future<AndroidLibraryIndex> loadIndex() async =>
+      const AndroidLibraryIndex([snapshot]);
+}
+
+class _BulkLibrary extends LibraryStore {
+  @override
+  Future<File> organizationFile() async => _MissingFile();
+
+  @override
+  Future<File> musicFile() async => _MissingFile();
+
+  @override
+  Future<File> videoFile() async => _MissingFile();
+
+  @override
+  Future<File> audiobookFile() async => _MissingFile();
+
+  static const snapshot = LibrarySnapshot(
+    folderPath: 'media',
+    books: [
+      EpubBook(path: 'b1.epub', title: 'First Book'),
+      EpubBook(path: 'b2.epub', title: 'Second Book'),
+    ],
+    photos: [],
+    mediaFiles: [
+      LibraryMediaFile(path: 's1.mp3', name: 'Track 1', kind: MediaKind.music),
+      LibraryMediaFile(path: 's2.mp3', name: 'Track 2', kind: MediaKind.music),
+      LibraryMediaFile(path: 'v1.mp4', name: 'Ep 1', kind: MediaKind.video),
+      LibraryMediaFile(path: 'v2.mp4', name: 'Ep 2', kind: MediaKind.video),
+    ],
+  );
+
+  @override
+  Future<LibrarySnapshot> load() async => snapshot;
+
+  @override
+  Future<AndroidLibraryIndex> loadIndex() async =>
+      const AndroidLibraryIndex([snapshot]);
 }

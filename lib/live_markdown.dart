@@ -4,6 +4,77 @@ import 'markdown_controller.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
+MarkdownStyleSheet markdownStyleSheet(BuildContext context) {
+  final palette = display.palette;
+  final theme = Theme.of(context);
+  final dark = palette.brightness == Brightness.dark;
+  final ink = display.contrast ? Colors.black : palette.ink;
+  final linkColor = display.contrast
+      ? Colors.black
+      : dark
+      ? const Color(0xFF8FCBEF)
+      : const Color(0xFF256791);
+  final codeBackground = display.contrast
+      ? const Color(0xFFEEEEEE)
+      : palette.wash;
+  final body = (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14))
+      .copyWith(color: ink);
+  final bodySize = body.fontSize ?? 14;
+  TextStyle sized(TextStyle? base, double fallback) =>
+      (base ?? TextStyle(fontSize: fallback)).copyWith(color: ink);
+
+  return MarkdownStyleSheet(
+    a: TextStyle(
+      color: linkColor,
+      decoration: display.contrast ? TextDecoration.underline : null,
+    ),
+    p: body,
+    code: body.copyWith(
+      color: ink,
+      backgroundColor: codeBackground,
+      fontFamily: 'monospace',
+      fontSize: bodySize * 0.85,
+    ),
+    h1: sized(theme.textTheme.headlineSmall, 24),
+    h2: sized(theme.textTheme.titleLarge, 22),
+    h3: sized(theme.textTheme.titleMedium, 16),
+    h4: sized(theme.textTheme.bodyLarge, 16),
+    h5: sized(theme.textTheme.bodyLarge, 16),
+    h6: sized(theme.textTheme.bodyLarge, 16),
+    em: const TextStyle(fontStyle: FontStyle.italic),
+    strong: const TextStyle(fontWeight: FontWeight.bold),
+    del: const TextStyle(decoration: TextDecoration.lineThrough),
+    blockquote: body,
+    img: body,
+    checkbox: body.copyWith(
+      color: display.contrast ? Colors.black : palette.accentInk,
+    ),
+    listBullet: body,
+    tableHead: body.copyWith(fontWeight: FontWeight.w600),
+    tableBody: body,
+    tableBorder: TableBorder.all(color: palette.line),
+    blockquotePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    blockquoteDecoration: display.contrast
+        ? const BoxDecoration(border: Border(left: BorderSide(width: 3)))
+        : BoxDecoration(
+            color: palette.wash,
+            border: Border(
+              left: BorderSide(color: palette.accentInk, width: 3),
+            ),
+          ),
+    codeblockDecoration: display.contrast
+        ? BoxDecoration(border: Border.all(color: palette.line))
+        : BoxDecoration(
+            color: palette.wash,
+            borderRadius: BorderRadius.circular(4),
+          ),
+    horizontalRuleDecoration: BoxDecoration(
+      border: Border(top: BorderSide(width: 1.5, color: palette.line)),
+    ),
+    blockSpacing: 14,
+  );
+}
+
 typedef _Block = ({int start, int end, bool locked});
 
 /// Keep source offsets so editing one block never reformats its neighbors.
@@ -176,8 +247,10 @@ class _LiveMarkdownState extends State<LiveMarkdown> {
               maxLines: null,
               smartQuotesType: SmartQuotesType.disabled,
               smartDashesType: SmartDashesType.disabled,
-              decoration: const InputDecoration(
+              style: TextStyle(color: display.palette.ink),
+              decoration: InputDecoration(
                 hintText: 'Write Markdown…',
+                hintStyle: TextStyle(color: display.palette.muted),
                 border: InputBorder.none,
               ),
               onChanged: _change,
@@ -200,54 +273,34 @@ class _LiveMarkdownState extends State<LiveMarkdown> {
         child: text.isEmpty
             ? Text(
                 adding ? '＋ Add paragraph' : 'Add comment…',
-                style: Theme.of(context).textTheme.bodySmall,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: display.palette.muted),
               )
             : MarkdownBody(
                 data: text,
                 fitContent: false,
                 onTapLink: (_, href, _) => widget.onLink(href),
-                imageBuilder: (_, title, alt) => Text(alt ?? title ?? 'Image'),
-                styleSheet: MarkdownStyleSheet(
-                  a: display.enabled
-                      ? const TextStyle(
-                          color: Colors.black,
-                          decoration: TextDecoration.underline,
-                        )
-                      : null,
-                  codeblockDecoration: display.enabled
-                      ? BoxDecoration(border: Border.all())
-                      : null,
-                  blockquoteDecoration: display.enabled
-                      ? const BoxDecoration(
-                          border: Border(left: BorderSide(width: 3)),
-                        )
-                      : BoxDecoration(
-                          color: display.palette.wash,
-                          border: Border(
-                            left: BorderSide(
-                              color: display.palette.accentInk,
-                              width: 3,
-                            ),
-                          ),
-                        ),
-                  blockquotePadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  blockSpacing: 14,
+                imageBuilder: (_, title, alt) => Text(
+                  alt ?? title ?? 'Image',
+                  style: TextStyle(color: display.palette.ink),
                 ),
+                styleSheet: markdownStyleSheet(context),
               ),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
-    key: const PageStorageKey('note-preview'),
-    padding: const EdgeInsets.all(16),
-    itemCount: active != null && blocks[active!].start == base.length
-        ? blocks.length
-        : blocks.length + 1,
-    itemBuilder: (_, index) => _row(index),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: display,
+    builder: (context, _) => ListView.builder(
+      key: const PageStorageKey('note-preview'),
+      padding: const EdgeInsets.all(16),
+      itemCount: active != null && blocks[active!].start == base.length
+          ? blocks.length
+          : blocks.length + 1,
+      itemBuilder: (_, index) => _row(index),
+    ),
   );
 }

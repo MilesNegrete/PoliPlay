@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,6 +74,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     expect(turns, [-1, 1, 1]);
+  });
+
+  testWidgets('Ctrl/Cmd+F triggers onFind when active', (tester) async {
+    var finds = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderControls(
+          enabled: true,
+          turn: (_) {},
+          onFind: () => finds++,
+          child: const Scaffold(body: TextField()),
+        ),
+      ),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final modifier = Platform.isMacOS
+        ? LogicalKeyboardKey.metaLeft
+        : LogicalKeyboardKey.controlLeft;
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(modifier);
+    expect(finds, 1);
+
+    // Works even while a text field has focus (e.g. re-focusing the find box).
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(modifier);
+    expect(finds, 2);
   });
 }
 

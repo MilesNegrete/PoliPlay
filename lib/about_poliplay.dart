@@ -1,4 +1,5 @@
 import 'eink.dart';
+import 'live_markdown.dart';
 
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, rootBundle;
@@ -165,24 +166,30 @@ class _PrivacyPolicyPageState extends State<PrivacyPolicyPage> {
               if (!snapshot.hasData) {
                 return const Center(child: DisplayLoading());
               }
-              return Markdown(
-                data: snapshot.data!,
-                selectable: true,
-                padding: const EdgeInsets.fromLTRB(22, 12, 22, 36),
-                styleSheet: MarkdownStyleSheet(
-                  h1: const TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  h2: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  p: const TextStyle(fontSize: 16, height: 1.5),
-                  blockSpacing: 16,
-                ),
-                onTapLink: (_, href, _) {
-                  if (href == 'mailto:$_email') _contact(context);
+              return ListenableBuilder(
+                listenable: display,
+                builder: (context, _) {
+                  final base = markdownStyleSheet(context);
+                  return Markdown(
+                    data: snapshot.data!,
+                    selectable: true,
+                    padding: const EdgeInsets.fromLTRB(22, 12, 22, 36),
+                    styleSheet: base.copyWith(
+                      h1: base.h1?.copyWith(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      h2: base.h2?.copyWith(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      p: base.p?.copyWith(fontSize: 16, height: 1.5),
+                      blockSpacing: 16,
+                    ),
+                    onTapLink: (_, href, _) {
+                      if (href == 'mailto:$_email') _contact(context);
+                    },
+                  );
                 },
               );
             },

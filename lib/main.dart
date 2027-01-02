@@ -381,6 +381,7 @@ class _HomePageState extends State<HomePage> {
             enabled: selected.isNotEmpty,
             tooltip: 'Selected media',
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: Text('Edit Metadata')),
               const PopupMenuItem(value: 'shelf', child: Text('Add to Shelf')),
               if (_section == _Section.video)
                 const PopupMenuItem(
@@ -414,7 +415,37 @@ class _HomePageState extends State<HomePage> {
               if (action == 'reveal') {
                 return LibraryActions.reveal(context, selected.single);
               }
-              if (action == 'shelf' || action == 'series') {
+              if (action == 'edit') {
+                final saved = selected.length == 1
+                    ? await () {
+                        final file = files.firstWhere(
+                          (f) => f.path == selected.single,
+                        );
+                        final fields = _section == _Section.video
+                            ? {
+                                'Title': org.title(
+                                  'video',
+                                  file.path,
+                                  file.displayName,
+                                ),
+                              }
+                            : mediaFields(file);
+                        return org.edit(
+                          context,
+                          mediaKey,
+                          file.path,
+                          fields,
+                          media: audioSection ? _songs : const [],
+                        );
+                      }()
+                    : await org.editBatch(
+                        context,
+                        mediaKey,
+                        selected,
+                        media: audioSection ? _songs : const [],
+                      );
+                if (!saved) return;
+              } else if (action == 'shelf' || action == 'series') {
                 if (!await org.batch(
                   context,
                   [],
@@ -482,11 +513,10 @@ class _HomePageState extends State<HomePage> {
             tooltip: 'Add selected books',
             icon: const Icon(Icons.playlist_add),
             itemBuilder: (_) => [
-              if (selected.length == 1)
-                const PopupMenuItem(
-                  value: 'edit',
-                  child: Text('Edit Metadata'),
-                ),
+              const PopupMenuItem(
+                value: 'edit',
+                child: Text('Edit Metadata'),
+              ),
               if (selected.length == 1)
                 const PopupMenuItem(
                   value: 'audio',
@@ -520,13 +550,24 @@ class _HomePageState extends State<HomePage> {
               }
               if (field == 'edit') {
                 final books = editions;
-                final book = books.firstWhere((b) => b.path == selected.single);
-                await org.edit(context, 'books', book.path, {
-                  'Title': book.title,
-                  'Author': book.author ?? '',
-                  'Series': book.fields['series'] ?? '',
-                }, books: books);
-                if (mounted) setState(() => selection = null);
+                final saved = selected.length == 1
+                    ? await () {
+                        final book = books.firstWhere(
+                          (b) => b.path == selected.single,
+                        );
+                        return org.edit(context, 'books', book.path, {
+                          'Title': book.title,
+                          'Author': book.author ?? '',
+                          'Series': book.fields['series'] ?? '',
+                        }, books: books);
+                      }()
+                    : await org.editBatch(
+                        context,
+                        'books',
+                        selected,
+                        books: books,
+                      );
+                if (saved && mounted) setState(() => selection = null);
                 return;
               }
               if (await org.batch(context, editions, selected, field) &&
@@ -540,8 +581,40 @@ class _HomePageState extends State<HomePage> {
     }
 
     final kind = mediaKey;
-    final video = _section == _Section.video;
     final grid = org.artworkViews.contains(kind);
+    final sortMenu = switch (_section) {
+      _Section.books => (
+        tooltip: 'Sort books',
+        current: org.sort,
+        options: Organization.sorts,
+        apply: (String v) => org.sort = v,
+      ),
+      _Section.video => (
+        tooltip: 'Sort videos',
+        current: org.videoSort,
+        options: Organization.videoSorts,
+        apply: (String v) => org.videoSort = v,
+      ),
+      _Section.music => (
+        tooltip: 'Sort music',
+        current: org.musicSort,
+        options: Organization.musicSorts,
+        apply: (String v) => org.musicSort = v,
+      ),
+      _Section.podcasts => (
+        tooltip: 'Sort podcasts',
+        current: org.musicSort,
+        options: Organization.musicSorts,
+        apply: (String v) => org.musicSort = v,
+      ),
+      _Section.pictures => (
+        tooltip: 'Sort pictures',
+        current: org.pictureSort,
+        options: Organization.pictureSorts,
+        apply: (String v) => org.pictureSort = v,
+      ),
+      _ => null,
+    };
     final names = org.choices(kind, 'Shelf');
     final filter = org.filters[kind];
     return Padding(
@@ -578,21 +651,16 @@ class _HomePageState extends State<HomePage> {
               icon: const Icon(Icons.drive_file_move_outline),
               onPressed: () => organizeBooks(),
             ),
-          if (_section == _Section.books || video)
+          if (sortMenu != null)
             PopupMenuButton<String>(
-              tooltip: video ? 'Sort videos' : 'Sort books',
-              initialValue: video ? org.videoSort : org.sort,
+              tooltip: sortMenu.tooltip,
+              initialValue: sortMenu.current,
               onSelected: (v) {
-                if (video) {
-                  org.videoSort = v;
-                } else {
-                  org.sort = v;
-                }
+                sortMenu.apply(v);
                 org.save();
               },
               itemBuilder: (_) => [
-                for (final sort
-                    in video ? Organization.videoSorts : Organization.sorts)
+                for (final sort in sortMenu.options)
                   PopupMenuItem(value: sort, child: Text('Sort by $sort')),
               ],
               child: Padding(
@@ -602,7 +670,7 @@ class _HomePageState extends State<HomePage> {
                     const Icon(Icons.sort),
                     if (MediaQuery.sizeOf(context).width >= 430) ...[
                       const SizedBox(width: 6),
-                      Text(video ? org.videoSort : org.sort),
+                      Text(sortMenu.current),
                     ],
                   ],
                 ),
@@ -736,11 +804,27 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  bool _restoringQueue = false;
+  String? _lastPlayedTrack;
+  int _lastPlayRequest = 0;
+
   void _trackChanged() {
     if (widget.queue?.suspended == false && _player.book != null) {
       _player.close();
     }
-    final track = widget.queue?.current;
+    final queue = widget.queue;
+    final track = queue?.current;
+    if (!_restoringQueue &&
+        track != null &&
+        queue != null &&
+        !queue.suspended &&
+        track.kind == MediaKind.music &&
+        (track.path != _lastPlayedTrack ||
+            queue.playRequest != _lastPlayRequest)) {
+      _lastPlayedTrack = track.path;
+      _lastPlayRequest = queue.playRequest;
+      org.recordOpened('music', track.path);
+    }
     // Background playback should not replace a book or photo on Home.
     if (track != null &&
         _lastSelected?.kind == 'music' &&
@@ -1222,12 +1306,14 @@ class _HomePageState extends State<HomePage> {
                     photo.name.toLowerCase().contains(query) ||
                     photo.path.toLowerCase().contains(query),
               )
-              .toList();
+              .toList()
+            ..sort(org.comparePictures);
       if (photos.isEmpty && query.isNotEmpty) return noMatches;
       return _PhotoGrid(org: org, photos: photos, onOpen: _openPhoto);
     }
     if (_section == _Section.audiobooks) {
       return AudiobookView(
+        org: org,
         onRead: _openBook,
         editions: editions,
         player: _player,
@@ -1281,7 +1367,10 @@ class _HomePageState extends State<HomePage> {
                 onOpen: _openMediaFile,
                 history: _history,
               ),
-            for (final group in org.videoGroups(videos.values).entries) ...[
+            for (final group
+                in org
+                    .videoGroups(videos.values, recent: _history.recent)
+                    .entries) ...[
               if (org.videoSort == 'Series' &&
                   org.artworkViews.contains('video'))
                 SliverToBoxAdapter(
@@ -1324,7 +1413,8 @@ class _HomePageState extends State<HomePage> {
       if (_songs.isNotEmpty) {
         final queue = widget.queue;
         if (queue == null) {
-          final matches = songs.where((song) => song.matches(query)).toList();
+          final matches = songs.where((song) => song.matches(query)).toList()
+            ..sort(org.compareMusic);
           if (matches.isEmpty && query.isNotEmpty) return noMatches;
           return _MediaFileList(
             org: org,
@@ -1385,7 +1475,14 @@ class _HomePageState extends State<HomePage> {
       if (widget.queue != null) {
         final file = await _libraryStore.musicFile();
         if (!mounted) return;
-        await widget.queue!.restore(file);
+        _restoringQueue = true;
+        try {
+          await widget.queue!.restore(file);
+        } finally {
+          _restoringQueue = false;
+          _lastPlayedTrack = widget.queue?.current?.path;
+          _lastPlayRequest = widget.queue?.playRequest ?? 0;
+        }
         if (mounted && restored != null && Platform.isWindows) {
           unawaited(_indexMusic(restored));
         }
@@ -1804,6 +1901,7 @@ class _HomePageState extends State<HomePage> {
     selectedBook = org.book(selectedBook);
     _startedBooks[selectedBook.path] =
         _startedBooks[selectedBook.path] ?? 0.0001;
+    org.recordOpened('books', selectedBook.path);
     unawaited(_readerStateStore.markStarted(selectedBook.path));
     await _rememberSelection(
       _ContinueItem(
@@ -1872,12 +1970,14 @@ class _HomePageState extends State<HomePage> {
     } finally {
       if (mounted) widget.queue?.setReading(false);
     }
+    if (mounted) org.recordOpened('books', selectedBook.path);
     await _refreshReaderStats();
     unawaited(_sync?.tick());
     if (mounted && advance == true && next != null) await _openBook(next!);
   }
 
   Future<void> _openPhoto(LibraryPhoto photo) async {
+    org.recordOpened('pictures', photo.path);
     await _rememberSelection(
       _ContinueItem(kind: 'photo', path: photo.path, title: photo.name),
     );
@@ -1974,6 +2074,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _startBook(AudioBook book, {bool followLink = false}) async {
     if (_player.book?.id == book.id && _player.error == null) {
+      org.recordOpened('audiobooks', book.id);
       final queue = widget.queue;
       if (queue != null && !queue.fullScreen) queue.toggleFullScreen();
       return;
@@ -1990,6 +2091,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted || resume == null) return;
       if (!resume) _shelf.finish(book);
     }
+    org.recordOpened('audiobooks', book.id);
     _rememberSelection(
       _ContinueItem(kind: 'audiobook', path: book.id, title: book.title),
     );
@@ -2057,6 +2159,7 @@ class _HomePageState extends State<HomePage> {
           await MusicPlayerPage.pauseForVideo();
           if (!mounted) return;
         }
+        org.recordOpened('video', file.path);
         queue.videoHistory = _history;
         queue.showVideo = () => _openMediaFile(file, confirmed: true);
         queue.select(
@@ -2075,6 +2178,7 @@ class _HomePageState extends State<HomePage> {
           (startAt == null && ModalRoute.of(context)?.isCurrent != true)) {
         return;
       }
+      org.recordOpened('video', file.path);
       final route = MaterialPageRoute<void>(
         builder: (_) => VideoPage(
           file: file,
@@ -2087,6 +2191,7 @@ class _HomePageState extends State<HomePage> {
       );
       await Navigator.of(context, rootNavigator: true).push(route);
       await route.completed;
+      if (mounted) org.recordOpened('video', file.path);
       unawaited(_sync?.tick());
       if (mounted) setState(() {});
       return;
@@ -2123,6 +2228,8 @@ class _HomePageState extends State<HomePage> {
         from: from ?? (audioSection ? selectable : [file]),
         offset: offset,
       );
+    } else if (file.kind == MediaKind.music) {
+      org.recordOpened('music', file.path);
     }
     await saved;
     if (!mounted || playInBanner) return;
@@ -4258,8 +4365,13 @@ class _MediaFileList extends StatelessWidget {
         final file = files[index];
         return MediaMenu(
           paths: {file.path},
-          edit: () =>
-              org.edit(context, kind.name, file.path, mediaFields(file)),
+          edit: () => org.edit(
+            context,
+            kind.name,
+            file.path,
+            mediaFields(file),
+            media: kind == MediaKind.music ? files : const [],
+          ),
           child: MediaDetails.file(
             file,
             prefix: mediaPrefix(file, org.data['video:${file.path}']),
@@ -4310,8 +4422,13 @@ class _MediaFileList extends StatelessWidget {
       for (final file in files)
         MediaMenu(
           paths: {file.path},
-          edit: () =>
-              org.edit(context, kind.name, file.path, mediaFields(file)),
+          edit: () => org.edit(
+            context,
+            kind.name,
+            file.path,
+            mediaFields(file),
+            media: kind == MediaKind.music ? files : const [],
+          ),
           child: Padding(
             padding: const EdgeInsets.only(bottom: 9),
             child: Material(

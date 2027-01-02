@@ -2,6 +2,7 @@ import 'reader_metadata.dart';
 import 'eink.dart';
 import 'device.dart';
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'book_cover.dart';
 import 'book_notes.dart';
+import 'book_search.dart';
 import 'linked_quote.dart';
 import 'local_pdf.dart';
 import 'note_controls.dart';
@@ -174,16 +176,106 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   Duration get _duration =>
       display.reduced ? Duration.zero : const Duration(milliseconds: 200);
   final controller = PdfViewerController();
+  late final PdfTextSearchSession _searcher = PdfTextSearchSession(
+    controller,
+    contextLength: 60,
+    onNavigateToMatch: (c, match) => c.ensureVisible(
+      c.calcRectForRectInsidePage(
+        pageNumber: match.pageNumber,
+        rect: match.bounds,
+      ),
+      duration: _duration,
+      margin: 50,
+    ),
+  );
   final store = ReaderStateStore();
   String get keyName => 'pdf:${widget.source}';
   int page = 1, total = 0;
   Widget? viewer;
+  bool _finding = false;
+  final _searchInput = TextEditingController();
+  final _searchFocus = FocusNode();
+  String _activeQuery = '';
+
   @override
   void initState() {
     super.initState();
     loadNotes(_pdfIdentity(widget.path), widget.title);
     controller.addListener(checkBookEnd);
+    _searcher.addListener(_onSearchUpdated);
     _open();
+  }
+
+  void _onSearchUpdated() {
+    if (mounted) setState(() {});
+  }
+
+  void _openFind() {
+    if (total <= 0) return;
+    if (!_finding) setState(() => _finding = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_finding) return;
+      _searchFocus.requestFocus();
+      if (_searchInput.text.isNotEmpty) {
+        _searchInput.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _searchInput.text.length,
+        );
+      }
+    });
+  }
+
+  void _closeFind() {
+    _activeQuery = '';
+    _searcher.resetTextSearch();
+    if (mounted) setState(() => _finding = false);
+  }
+
+  void _onSearchChanged(String raw) {
+    final query = raw.trim();
+    if (query.isEmpty) {
+      _activeQuery = '';
+      _searcher.resetTextSearch();
+      return;
+    }
+    _runSearch(query, immediate: false);
+  }
+
+  void _onSearchSubmitted(String query) {
+    if (query == _activeQuery &&
+        _searcher.hasMatches &&
+        !_searcher.isSearching) {
+      _stepSearch(1);
+      return;
+    }
+    _runSearch(query, immediate: true);
+  }
+
+  void _runSearch(String query, {required bool immediate}) {
+    _activeQuery = query;
+    _searcher.startTextSearch(
+      query,
+      caseInsensitive: true,
+      goToFirstMatch: true,
+      searchImmediately: immediate,
+      startPageNumber: page,
+      maxResults: 1000,
+    );
+  }
+
+  void _stepSearch(int delta) {
+    final count = _searcher.matches.length;
+    if (count == 0) return;
+    final base = _searcher.currentIndex ?? (delta > 0 ? -1 : 0);
+    final next = (base + delta) % count;
+    unawaited(_searcher.goToMatchOfIndex(next));
+    setState(() {});
+  }
+
+  void _selectSearch(int index) {
+    if (index < 0 || index >= _searcher.matches.length) return;
+    unawaited(_searcher.goToMatchOfIndex(index));
+    setState(() {});
   }
 
   bool paired = false;
@@ -212,6 +304,10 @@ class _PdfReaderPageState extends State<PdfReaderPage>
 
   @override
   void dispose() {
+    _searcher.removeListener(_onSearchUpdated);
+    _searcher.dispose();
+    _searchInput.dispose();
+    _searchFocus.dispose();
     controller.removeListener(checkBookEnd);
     super.dispose();
   }
@@ -387,7 +483,14 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           );
         }
       },
+      matchTextColor: display.monochrome
+          ? const Color(0x30000000)
+          : const Color(0x66FFEB3B),
+      activeMatchTextColor: display.monochrome
+          ? const Color(0x66000000)
+          : const Color(0x99FF9800),
       pagePaintCallbacks: [
+        _searcher.pageTextMatchPaintCallback,
         (canvas, rect, page) {
           final paint = Paint()
             ..color = display.monochrome
@@ -453,6 +556,7 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   @override
   Widget build(BuildContext context) => ReaderControls(
     enabled: total > 0,
+    onFind: _openFind,
     turn: _turn,
     child: Scaffold(
       appBar: AppBar(
@@ -461,6 +565,11 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           notesButton(highlight: selecting ? _highlight : null),
           markdownButton(),
           const ReaderVolumeButton(),
+          IconButton(
+            tooltip: 'Find in book',
+            onPressed: total > 0 ? _openFind : null,
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             tooltip: 'Set as cover',
             onPressed: total > 0 ? _setCover : null,
@@ -508,6 +617,31 @@ class _PdfReaderPageState extends State<PdfReaderPage>
       body: withMarkdown(
         Column(
           children: [
+            if (_finding)
+              BookSearchBar(
+                controller: _searchInput,
+                focusNode: _searchFocus,
+                matches: [
+                  for (final match in _searcher.matches)
+                    pdfSearchMatch(
+                      pageNumber: match.pageNumber,
+                      contextText: match.contextText,
+                      contextStart: match.contextStart,
+                      matchStart: match.start,
+                      matchEnd: match.end,
+                      pageTextLength: match.pageTextLength,
+                    ),
+                ],
+                currentIndex: _searcher.currentIndex,
+                searching: _searcher.isSearching,
+                truncated: _searcher.isResultLimitReached,
+                onQueryChanged: _onSearchChanged,
+                onSubmitted: _onSearchSubmitted,
+                onPrevious: () => _stepSearch(-1),
+                onNext: () => _stepSearch(1),
+                onSelect: _selectSearch,
+                onClose: _closeFind,
+              ),
             Expanded(
               child: viewer == null
                   ? const Center(child: DisplayLoading())

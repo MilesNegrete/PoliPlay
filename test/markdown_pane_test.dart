@@ -1,10 +1,13 @@
 import 'dart:io';
 import 'dart:ui' show DisplayFeature, DisplayFeatureType, DisplayFeatureState;
 
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:poliplay/book_notes.dart';
+import 'package:poliplay/device.dart';
+import 'package:poliplay/eink.dart';
 import 'package:poliplay/linked_quote.dart';
 import 'package:poliplay/markdown_pane.dart';
 import 'package:poliplay/media_link.dart';
@@ -588,4 +591,116 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Book'), findsOneWidget);
   });
+
+  testWidgets(
+    'note preview and editor update font colors when changing themes including forest',
+    (tester) async {
+      final previousMode = display.colorMode;
+      final previousEnabled = display.enabled;
+      final previousContrast = display.device.has(DeviceOption.contrast);
+      addTearDown(() {
+        display.colorMode = previousMode;
+        display.enabled = previousEnabled;
+        display.device.set(DeviceOption.contrast, previousContrast);
+        display.notifyListeners();
+      });
+
+      display.enabled = false;
+      display.device.set(DeviceOption.contrast, false);
+      display.colorMode = ColorMode.forest;
+
+      final book = _MemoryNotes()
+        ..markdown =
+            '# Heading\n\nBody text with `code` and [link](https://example.com)\n\n> Quoted line';
+      await tester.pumpWidget(
+        ListenableBuilder(
+          listenable: display,
+          builder: (_, _) => MaterialApp(
+            theme: appTheme(),
+            home: Scaffold(body: MarkdownPane.standalone(notes: book)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Color? renderedColor(String text) {
+        final rich = tester.widget<RichText>(
+          find.textContaining(text, findRichText: true).first,
+        );
+        Color? findIn(InlineSpan span, Color? inherited) {
+          final color = span.style?.color ?? inherited;
+          if (span is TextSpan) {
+            if ((span.text ?? '').contains(text)) return color;
+            for (final child in span.children ?? const <InlineSpan>[]) {
+              final found = findIn(child, color);
+              if (found != null) return found;
+            }
+          }
+          return null;
+        }
+
+        return findIn(rich.text, null);
+      }
+
+      // Forest theme: light ink on dark forest background.
+      expect(renderedColor('Heading'), Palette.forest.ink);
+      expect(renderedColor('Body text'), Palette.forest.ink);
+      expect(renderedColor('code'), Palette.forest.ink);
+      expect(renderedColor('Quoted line'), Palette.forest.ink);
+      expect(renderedColor('link'), const Color(0xFF8FCBEF));
+      final bodies = tester
+          .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+          .toList();
+      expect(bodies.first.styleSheet!.p!.color, Palette.forest.ink);
+
+      // Switching theme live to Paper updates rendered note text colors.
+      display.colorMode = ColorMode.paper;
+      display.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(renderedColor('Heading'), Palette.paperMode.ink);
+      expect(renderedColor('Body text'), Palette.paperMode.ink);
+      expect(renderedColor('link'), const Color(0xFF256791));
+
+      // Raw editor mode follows theme changes too (Forest -> High contrast).
+      display.colorMode = ColorMode.forest;
+      display.notifyListeners();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit Markdown'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).style!.color, Palette.forest.ink);
+      TextSpan editorSpan() {
+        final editable = tester.widget<EditableText>(find.byType(EditableText));
+        return editable.controller.buildTextSpan(
+          context: tester.element(field),
+          style: editable.style,
+          withComposing: false,
+        );
+      }
+
+      expect(
+        editorSpan()
+            .children!
+            .cast<TextSpan>()
+            .firstWhere((s) => s.text!.contains('Body text'))
+            .style!
+            .color,
+        Palette.forest.ink,
+      );
+
+      display.device.set(DeviceOption.contrast, true);
+      display.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).style!.color, Colors.black);
+      expect(
+        editorSpan()
+            .children!
+            .cast<TextSpan>()
+            .firstWhere((s) => s.text!.contains('Body text'))
+            .style!
+            .color,
+        Colors.black,
+      );
+    },
+  );
 }

@@ -91,6 +91,7 @@ class _MusicLibraryState extends State<MusicLibrary> {
         }
       }
       final grouped = _view != _View.songs && _view != _View.queue;
+      final sort = widget.org?.musicSort ?? 'Title';
       final names =
           groups.keys
               .where(
@@ -98,8 +99,21 @@ class _MusicLibraryState extends State<MusicLibrary> {
                     name.toLowerCase().contains(query) ||
                     groups[name]!.any((song) => song.matches(query)),
               )
-              .toList()
-            ..sort();
+              .toList();
+      if (sort == 'Last listened to' && widget.org != null) {
+        int latest(String name) => groups[name]!.fold<int>(0, (best, song) {
+          final opened = widget.org!.openedAt('music', song.path);
+          return opened > best ? opened : best;
+        });
+        names.sort((a, b) {
+          final recency = latest(b).compareTo(latest(a));
+          return recency != 0
+              ? recency
+              : a.toLowerCase().compareTo(b.toLowerCase());
+        });
+      } else {
+        names.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+      }
       final source = _view == _View.queue
           ? queue.order
           : grouped
@@ -112,12 +126,16 @@ class _MusicLibraryState extends State<MusicLibrary> {
                 song.matches(query),
           )
           .toList();
-      if (_view == _View.albums) {
+      if (_view == _View.albums && sort != 'Last listened to') {
         songs.sort(
           (a, b) => a.number == b.number
               ? a.name.compareTo(b.name)
               : a.number.compareTo(b.number),
         );
+      } else if (_view != _View.queue &&
+          (_view != _View.playlists || sort == 'Last listened to') &&
+          widget.org != null) {
+        songs.sort(widget.org!.compareMusic);
       }
       final showGroups = grouped && _group == null;
       final count = showGroups ? names.length : songs.length;
@@ -246,8 +264,13 @@ class _MusicLibraryState extends State<MusicLibrary> {
           }
         }
 
-        void edit() =>
-            widget.org?.edit(context, 'music', song.path, mediaFields(song));
+        void edit() => widget.org?.edit(
+          context,
+          'music',
+          song.path,
+          mediaFields(song),
+          media: widget.files,
+        );
         final fileActions = LibraryActions.items(context, {song.path});
         void handle(String action) {
           for (final (label, callback) in fileActions) {

@@ -15,11 +15,13 @@ class AudiobookView extends StatefulWidget {
     super.key,
     required this.player,
     required this.files,
+    this.org,
     this.onRead,
     this.editions = const [],
     required this.classify,
     required this.onStart,
   });
+  final Organization? org;
   final ValueChanged<EpubBook>? onRead;
   final List<EpubBook> editions;
   final BookPlayer player;
@@ -137,12 +139,24 @@ class _AudiobookViewState extends State<AudiobookView> {
   @override
   Widget build(BuildContext context) {
     final books = shelf.books(widget.files);
+    final org = widget.org;
+    if (org != null && org.audiobookSort == 'Last listened to') {
+      final index = {for (var i = 0; i < books.length; i++) books[i].id: i};
+      books.sort((a, b) {
+        final recency = org
+            .openedAt('audiobooks', b.id)
+            .compareTo(org.openedAt('audiobooks', a.id));
+        return recency != 0 ? recency : index[a.id]!.compareTo(index[b.id]!);
+      });
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
           children: [
             Text(
               '${books.length} ${books.length == 1 ? 'audiobook' : 'audiobooks'}',
@@ -152,10 +166,41 @@ class _AudiobookViewState extends State<AudiobookView> {
                 color: display.palette.ink,
               ),
             ),
-            TextButton.icon(
-              onPressed: _manage,
-              icon: const Icon(Icons.tune),
-              label: const Text('Classify audio'),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (org != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'Sort audiobooks',
+                    initialValue: org.audiobookSort,
+                    onSelected: (v) {
+                      org.audiobookSort = v;
+                      org.save();
+                      setState(() {});
+                    },
+                    itemBuilder: (_) => [
+                      for (final sort in Organization.audiobookSorts)
+                        PopupMenuItem(value: sort, child: Text('Sort by $sort')),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.sort),
+                          if (MediaQuery.sizeOf(context).width >= 430) ...[
+                            const SizedBox(width: 6),
+                            Text(org.audiobookSort),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                TextButton.icon(
+                  onPressed: _manage,
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Classify audio'),
+                ),
+              ],
             ),
           ],
         ),

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'book_cover.dart';
 import 'book_notes.dart';
+import 'book_search.dart';
 import 'linked_quote.dart';
 import 'note_controls.dart';
 import 'reader_state_store.dart';
@@ -287,6 +288,18 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   bool _ignoreProgrammaticProgress = false;
   String? _error;
   bool _isOpening = true;
+  bool _finding = false;
+  final _searchInput = TextEditingController();
+  final _searchFocus = FocusNode();
+  Timer? _searchDebounce;
+  galley.GalleySearch? _activeSearch;
+  StreamSubscription<galley.SearchHit>? _searchSub;
+  String _activeQuery = '';
+  final _searchHits = <galley.SearchHit>[];
+  final _searchMatches = <BookSearchMatch>[];
+  int? _searchIndex;
+  bool _searching = false;
+  bool _searchTruncated = false;
 
   @override
   void initState() {
@@ -542,8 +555,163 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     );
   }
 
+  void _openFind() {
+    if (_book == null || _isOpening || _error != null) return;
+    if (!_finding) setState(() => _finding = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_finding) return;
+      _searchFocus.requestFocus();
+      if (_searchInput.text.isNotEmpty) {
+        _searchInput.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _searchInput.text.length,
+        );
+      }
+    });
+  }
+
+  void _closeFind() {
+    _cancelSearch(clearHighlight: true);
+    if (mounted) {
+      setState(() {
+        _finding = false;
+        _activeQuery = '';
+        _searchHits.clear();
+        _searchMatches.clear();
+        _searchIndex = null;
+        _searching = false;
+        _searchTruncated = false;
+      });
+    }
+  }
+
+  void _cancelSearch({bool clearHighlight = false}) {
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    _activeSearch?.cancel();
+    _activeSearch = null;
+    unawaited(_searchSub?.cancel());
+    _searchSub = null;
+    if (clearHighlight) _controller.clearSearchHighlight();
+  }
+
+  void _onSearchChanged(String raw) {
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    final query = raw.trim();
+    if (query.isEmpty) {
+      _cancelSearch(clearHighlight: true);
+      setState(() {
+        _activeQuery = '';
+        _searchHits.clear();
+        _searchMatches.clear();
+        _searchIndex = null;
+        _searching = false;
+        _searchTruncated = false;
+      });
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 220), () {
+      _searchDebounce = null;
+      _runSearch(query);
+    });
+  }
+
+  void _onSearchSubmitted(String query) {
+    if (query == _activeQuery &&
+        _searchDebounce == null &&
+        _searchHits.isNotEmpty) {
+      _stepSearch(1);
+      return;
+    }
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    _runSearch(query);
+  }
+
+  void _runSearch(String query) {
+    if (_book == null || !mounted) return;
+    _cancelSearch(clearHighlight: true);
+    final anchor = _controller.value.position;
+    var autoJumped = false;
+    setState(() {
+      _activeQuery = query;
+      _searchHits.clear();
+      _searchMatches.clear();
+      _searchIndex = null;
+      _searching = true;
+      _searchTruncated = false;
+    });
+    final search = _controller.search(query);
+    _activeSearch = search;
+    _searchSub = search.results.listen((hit) {
+      if (!mounted || _activeSearch != search) return;
+      _searchHits.add(hit);
+      _searchMatches.add(
+        BookSearchMatch(
+          location:
+              hit.chapter.tocEntry?.label ?? 'Chapter ${hit.spineIndex + 1}',
+          excerpt: hit.excerpt,
+          matchStart: hit.matchStart,
+          matchEnd: hit.matchEnd,
+        ),
+      );
+      if (!autoJumped && (anchor == null || hit.start >= anchor)) {
+        autoJumped = true;
+        final index = _searchHits.length - 1;
+        setState(() => _searchIndex = index);
+        unawaited(_showSearchHit(index));
+      } else {
+        setState(() {});
+      }
+    });
+    unawaited(
+      search.done.then(
+        (summary) {
+          if (!mounted || _activeSearch != search) return;
+          setState(() {
+            _searching = false;
+            _searchTruncated = summary.truncated;
+          });
+          if (!summary.cancelled && !autoJumped && _searchHits.isNotEmpty) {
+            setState(() => _searchIndex = 0);
+            unawaited(_showSearchHit(0));
+          }
+        },
+        onError: (_) {
+          if (!mounted || _activeSearch != search) return;
+          setState(() => _searching = false);
+        },
+      ),
+    );
+  }
+
+  void _stepSearch(int delta) {
+    if (_searchHits.isEmpty) return;
+    final count = _searchHits.length;
+    final base = _searchIndex ?? (delta > 0 ? -1 : 0);
+    final next = (base + delta) % count;
+    setState(() => _searchIndex = next);
+    unawaited(_showSearchHit(next));
+  }
+
+  void _selectSearch(int index) {
+    if (index < 0 || index >= _searchHits.length) return;
+    setState(() => _searchIndex = index);
+    unawaited(_showSearchHit(index));
+  }
+
+  Future<void> _showSearchHit(int index) async {
+    if (index < 0 || index >= _searchHits.length) return;
+    final hit = _searchHits[index];
+    await _navigateWithoutReadingCredit(() => _controller.showSearchHit(hit));
+  }
+
   @override
   void dispose() {
+    _cancelSearch(clearHighlight: true);
+    _searchInput.dispose();
+    _searchFocus.dispose();
     _saveCurrentPosition();
     _positionSaveTimer?.cancel();
     unawaited(_eventSubscription?.cancel());
@@ -686,91 +854,138 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   }
 
   @override
-  Widget build(BuildContext context) => ReaderControls(
-    enabled: !_isOpening && _error == null && _book != null,
-    turn: (direction) {
-      if (direction < 0) {
-        _controller.previous();
-      } else {
-        _turnForward();
-      }
-    },
-    child: Scaffold(
-      backgroundColor: (!display.enabled && _appearance.isDark)
-          ? _darkReaderBackground
-          : display.enabled
-          ? Colors.white
-          : _lightReaderBackground,
-      appBar: AppBar(
-        backgroundColor: (!display.enabled && _appearance.isDark)
-            ? _darkReaderBackground
-            : display.enabled
-            ? Colors.white
-            : _lightReaderBackground,
-        foregroundColor: (!display.enabled && _appearance.isDark)
-            ? _darkReaderForeground
-            : display.enabled
-            ? Colors.black
-            : _lightReaderForeground,
-        titleSpacing: 8,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16),
-            ),
-            if (widget.author != null)
+  Widget build(BuildContext context) {
+    final dark = !display.enabled && _appearance.isDark;
+    final readerBg = dark
+        ? _darkReaderBackground
+        : display.enabled
+        ? Colors.white
+        : _lightReaderBackground;
+    final readerFg = dark
+        ? _darkReaderForeground
+        : display.enabled
+        ? Colors.black
+        : _lightReaderForeground;
+    final readerMuted = dark
+        ? const Color(0xFF9C9890)
+        : display.enabled
+        ? const Color(0xFF444444)
+        : const Color(0xFF77736B);
+    final readerBorder = dark
+        ? const Color(0xFF2B2E32)
+        : display.enabled
+        ? Colors.black
+        : const Color(0xFFDAD3C5);
+    final readerHighlight = display.enabled
+        ? const Color(0x30000000)
+        : dark
+        ? const Color(0x4591BDF5)
+        : const Color(0x35285EA8);
+
+    return ReaderControls(
+      enabled: !_isOpening && _error == null && _book != null,
+      onFind: _openFind,
+      turn: (direction) {
+        if (direction < 0) {
+          _controller.previous();
+        } else {
+          _turnForward();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: readerBg,
+        appBar: AppBar(
+          backgroundColor: readerBg,
+          foregroundColor: readerFg,
+          titleSpacing: 8,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                widget.author!,
+                widget.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: Color(0xFF77736B)),
+                style: const TextStyle(fontSize: 16),
               ),
+              if (widget.author != null)
+                Text(
+                  widget.author!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF77736B),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            ValueListenableBuilder<galley.ReaderSelection?>(
+              valueListenable: _controller.selection,
+              builder: (_, selection, _) => notesButton(
+                highlight: selection == null || selection.text.trim().isEmpty
+                    ? null
+                    : () {
+                        _controller.clearSelection();
+                        editNote(
+                          BookNote({
+                            'start': selection.start.toJson(),
+                            'end': selection.end.toJson(),
+                          }, selection.text),
+                        );
+                      },
+              ),
+            ),
+            markdownButton(),
+            const ReaderVolumeButton(),
+            IconButton(
+              tooltip: 'Find in book',
+              onPressed: _book == null || _isOpening || _error != null
+                  ? null
+                  : _openFind,
+              icon: const Icon(Icons.search),
+            ),
+            IconButton(
+              tooltip: 'Reader settings',
+              onPressed: _isOpening ? null : _showSettings,
+              icon: const Icon(Icons.text_format_rounded),
+            ),
+            IconButton(
+              tooltip: 'Table of contents',
+              onPressed: _book == null || _isOpening ? null : _showContents,
+              icon: const Icon(Icons.format_list_bulleted_rounded),
+            ),
+            IconButton(
+              tooltip: 'Set as cover',
+              onPressed: _book == null || _isOpening ? null : _setCover,
+              icon: const Icon(Icons.image_outlined),
+            ),
           ],
         ),
-        actions: [
-          ValueListenableBuilder<galley.ReaderSelection?>(
-            valueListenable: _controller.selection,
-            builder: (_, selection, _) => notesButton(
-              highlight: selection == null || selection.text.trim().isEmpty
-                  ? null
-                  : () {
-                      _controller.clearSelection();
-                      editNote(
-                        BookNote({
-                          'start': selection.start.toJson(),
-                          'end': selection.end.toJson(),
-                        }, selection.text),
-                      );
-                    },
-            ),
-          ),
-          markdownButton(),
-          const ReaderVolumeButton(),
-          IconButton(
-            tooltip: 'Reader settings',
-            onPressed: _isOpening ? null : _showSettings,
-            icon: const Icon(Icons.text_format_rounded),
-          ),
-          IconButton(
-            tooltip: 'Table of contents',
-            onPressed: _book == null || _isOpening ? null : _showContents,
-            icon: const Icon(Icons.format_list_bulleted_rounded),
-          ),
-          IconButton(
-            tooltip: 'Set as cover',
-            onPressed: _book == null || _isOpening ? null : _setCover,
-            icon: const Icon(Icons.image_outlined),
-          ),
-        ],
-      ),
-      body: withMarkdown(
-        Column(
-          children: [
-            Expanded(
+        body: withMarkdown(
+          Column(
+            children: [
+              if (_finding)
+                BookSearchBar(
+                  controller: _searchInput,
+                  focusNode: _searchFocus,
+                  matches: _searchMatches,
+                  currentIndex: _searchIndex,
+                  searching: _searching,
+                  truncated: _searchTruncated,
+                  onQueryChanged: _onSearchChanged,
+                  onSubmitted: _onSearchSubmitted,
+                  onPrevious: () => _stepSearch(-1),
+                  onNext: () => _stepSearch(1),
+                  onSelect: _selectSearch,
+                  onClose: _closeFind,
+                  background: readerBg,
+                  foreground: readerFg,
+                  muted: readerMuted,
+                  border: readerBorder,
+                  highlight: readerHighlight,
+                ),
+              Expanded(
               child: ValueListenableBuilder<galley.ReaderState>(
                 valueListenable: _controller,
                 builder: (context, state, _) {
@@ -932,7 +1147,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         ),
       ),
     ),
-  );
+    );
+  }
 }
 
 class _ReaderSettingsSheet extends StatelessWidget {

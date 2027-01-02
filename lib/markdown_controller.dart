@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 /// Paint the original source, including delimiters. Every UTF-16 offset still
 /// refers to the same character for selection, IME input and passage links.
 class MarkdownController extends TextEditingController {
-  bool? _ink;
-  ColorMode? _mode;
+  bool? _contrast;
+  Palette? _palette;
   String? _source;
   double? _size;
   List<TextSpan> _runs = const [];
@@ -18,12 +18,14 @@ class MarkdownController extends TextEditingController {
     required bool withComposing,
   }) {
     final size = style?.fontSize ?? 15;
+    final palette = display.palette;
+    final contrast = display.contrast;
     if (_source != text ||
         _size != size ||
-        _ink != display.enabled ||
-        _mode != display.colorMode) {
-      _ink = display.enabled;
-      _mode = display.colorMode;
+        _contrast != contrast ||
+        _palette != palette) {
+      _contrast = contrast;
+      _palette = palette;
       _runs = _format(text, size);
       _source = text;
       _size = size;
@@ -79,21 +81,21 @@ class MarkdownController extends TextEditingController {
     r'(?<!\w)_(?=\S)[^_]+?(?<!\s)_(?!\w)',
   );
   static Color get _accent =>
-      display.enabled ? Colors.black : display.palette.accentInk;
+      display.contrast ? Colors.black : display.palette.accentInk;
   static Color get _muted =>
-      display.enabled ? Colors.black : display.palette.muted;
+      display.contrast ? Colors.black : display.palette.muted;
   static TextStyle get _code => TextStyle(
     fontFamily: 'monospace',
-    backgroundColor: display.enabled
+    backgroundColor: display.contrast
         ? const Color(0xffeeeeee)
         : display.palette.wash,
-    color: display.enabled ? Colors.black : display.palette.ink,
+    color: display.contrast ? Colors.black : display.palette.ink,
   );
 
   static List<TextSpan> _format(String source, double size) {
     final runs = <TextSpan>[];
     void add(String text, TextStyle style) {
-      if (display.enabled) {
+      if (display.contrast) {
         style = style.copyWith(
           color: Colors.black,
           backgroundColor: style.backgroundColor == null
@@ -159,7 +161,7 @@ class MarkdownController extends TextEditingController {
           '\\' => base,
           '`' => base.merge(_code),
           '[' || '!' => base.copyWith(
-            color: display.enabled
+            color: display.contrast
                 ? Colors.black
                 : display.palette.brightness == Brightness.dark
                 ? const Color(0xFF8FCBEF)

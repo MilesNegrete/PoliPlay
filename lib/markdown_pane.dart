@@ -449,122 +449,140 @@ class MarkdownPaneState extends State<MarkdownPane> {
     ),
   );
 
-  Widget _editor(bool split) => Material(
-    color: display.palette.paper,
-    child: SafeArea(
-      top: false,
-      child: Column(
-        children: [
-          Row(
+  Widget _editor(bool split) => ListenableBuilder(
+    listenable: display,
+    builder: (context, _) {
+      final palette = display.palette;
+      return Material(
+        color: palette.paper,
+        child: SafeArea(
+          top: false,
+          child: Column(
             children: [
-              const SizedBox(width: 12),
-              const Text(
-                'Markdown',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ValueListenableBuilder<String>(
-                  valueListenable: _status,
-                  builder: (_, message, _) => Tooltip(
-                    message: message,
-                    child: Text(
-                      message,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+              Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Text(
+                    'Markdown',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: palette.ink,
                     ),
                   ),
-                ),
-              ),
-              ValueListenableBuilder<String>(
-                valueListenable: _status,
-                builder: (_, message, _) => message.startsWith('Unsaved')
-                    ? IconButton(
-                        tooltip: 'Reload from disk',
-                        onPressed: _reload,
-                        icon: const Icon(Icons.refresh),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-              if (NoteLocation.supported && widget.book != null)
-                NoteLocation(book: widget.book, beforeReveal: flush),
-              if (widget.reader != null)
-                IconButton(
-                  tooltip: split ? 'Close Markdown' : widget.backLabel,
-                  onPressed: toggle,
-                  icon: Icon(split ? Icons.close : widget.backIcon),
-                ),
-            ],
-          ),
-          Row(
-            children: [
-              IconButton(
-                tooltip: _preview ? 'Edit Markdown' : 'Preview Markdown',
-                icon: Icon(
-                  _preview ? Icons.edit_outlined : Icons.visibility_outlined,
-                ),
-                onPressed: () {
-                  _focus.unfocus();
-                  setState(() => _preview = !_preview);
-                },
-              ),
-              PopupMenuButton<NoteTemplate>(
-                tooltip: 'Insert template',
-                onSelected: (template) => insertBlock(template.markdown),
-                itemBuilder: (_) => [
-                  for (final t in NoteTemplate.values)
-                    PopupMenuItem(value: t, child: Text(t.label)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: _status,
+                      builder: (_, message, _) => Tooltip(
+                        message: message,
+                        child: Text(
+                          message,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(color: palette.muted),
+                        ),
+                      ),
+                    ),
+                  ),
+                  ValueListenableBuilder<String>(
+                    valueListenable: _status,
+                    builder: (_, message, _) => message.startsWith('Unsaved')
+                        ? IconButton(
+                            tooltip: 'Reload from disk',
+                            onPressed: _reload,
+                            icon: const Icon(Icons.refresh),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  if (NoteLocation.supported && widget.book != null)
+                    NoteLocation(book: widget.book, beforeReveal: flush),
+                  if (widget.reader != null)
+                    IconButton(
+                      tooltip: split ? 'Close Markdown' : widget.backLabel,
+                      onPressed: toggle,
+                      icon: Icon(split ? Icons.close : widget.backIcon),
+                    ),
                 ],
-                child: const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('Templates ▾'),
-                ),
               ),
-              Flexible(
-                child: TextButton.icon(
-                  onPressed: _links,
-                  icon: const Icon(Icons.link),
-                  label: Text(widget.linksLabel),
-                ),
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: _preview ? 'Edit Markdown' : 'Preview Markdown',
+                    icon: Icon(
+                      _preview
+                          ? Icons.edit_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    onPressed: () {
+                      _focus.unfocus();
+                      setState(() => _preview = !_preview);
+                    },
+                  ),
+                  PopupMenuButton<NoteTemplate>(
+                    tooltip: 'Insert template',
+                    onSelected: (template) => insertBlock(template.markdown),
+                    itemBuilder: (_) => [
+                      for (final t in NoteTemplate.values)
+                        PopupMenuItem(value: t, child: Text(t.label)),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        'Templates ▾',
+                        style: TextStyle(color: palette.ink),
+                      ),
+                    ),
+                  ),
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed: _links,
+                      icon: const Icon(Icons.link),
+                      label: Text(widget.linksLabel),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: _preview
+                    ? _rendered()
+                    : Scrollbar(
+                        controller: _scroll,
+                        child: TextField(
+                          controller: _text,
+                          scrollController: _scroll,
+                          focusNode: _focus,
+                          expands: true,
+                          minLines: null,
+                          maxLines: null,
+                          textAlignVertical: TextAlignVertical.top,
+                          keyboardType: TextInputType.multiline,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          smartDashesType: SmartDashesType.disabled,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 15,
+                            height: 1.5,
+                            color: palette.ink,
+                          ),
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.all(16),
+                            hintText: 'Write your notes…',
+                            hintStyle: TextStyle(color: palette.muted),
+                          ),
+                          onChanged: _changed,
+                          onTap: _tapLink,
+                        ),
+                      ),
               ),
             ],
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: _preview
-                ? _rendered()
-                : Scrollbar(
-                    controller: _scroll,
-                    child: TextField(
-                      controller: _text,
-                      scrollController: _scroll,
-                      focusNode: _focus,
-                      expands: true,
-                      minLines: null,
-                      maxLines: null,
-                      textAlignVertical: TextAlignVertical.top,
-                      keyboardType: TextInputType.multiline,
-                      smartQuotesType: SmartQuotesType.disabled,
-                      smartDashesType: SmartDashesType.disabled,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 15,
-                        height: 1.5,
-                      ),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.all(16),
-                        hintText: 'Write your notes…',
-                      ),
-                      onChanged: _changed,
-                      onTap: _tapLink,
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    ),
+        ),
+      );
+    },
   );
 
   bool _leaving = false;
